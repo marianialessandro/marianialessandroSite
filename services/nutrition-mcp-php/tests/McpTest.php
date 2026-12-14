@@ -85,6 +85,22 @@ class McpTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_catalog_outage_preserves_protocol_and_diagnostics(): void
+    {
+        config(['mcp_nutrition.diagnostic_only' => false]);
+        Http::fake(['*/queries' => Http::sequence()->pushStatus(503)->pushStatus(503)->push(['data' => []])]);
+        $this->withToken($this->token());
+        $this->rpc('initialize', ['protocolVersion' => '2025-11-25', 'capabilities' => (object) [], 'clientInfo' => ['name' => 'test', 'version' => '1']])->assertOk()->assertJsonPath('result.serverInfo.name', 'Nutrition');
+        $this->rpc('ping')->assertOk()->assertJsonPath('id', 1)->assertJsonStructure(['result']);
+        $this->rpc('tools/call', ['name' => 'nutrition_status'])->assertOk()->assertJsonPath('result.structuredContent.status', 'ok');
+        Http::assertNothingSent();
+
+        $this->rpc('tools/list')->assertStatus(500)->assertJsonPath('id', 1)->assertJsonPath('error.code', -32603);
+        $this->rpc('tools/call', ['name' => 'nutrition_6_1'])->assertOk()->assertJsonPath('id', 1)->assertJsonPath('result.isError', true);
+        $this->rpc('tools/list')->assertOk()->assertJsonPath('result.tools.0.name', 'nutrition_status');
+        Http::assertSentCount(3);
+    }
+
     public function test_wrong_claims_revocation_and_role_are_rejected(): void
     {
         foreach ([['aud' => ['https://api.marianialessandro.com/nutrition']], ['iss' => 'https://wrong.example'], ['sub' => '99'], ['token_use' => 'id'], ['exp' => time() - 1]] as $changes) {

@@ -1,6 +1,6 @@
 # Nutrition MCP — PHP/FTP con OAuth sulla propria infrastruttura
 
-Questo è il server destinato a `https://mcp.marianialessandro.com/mcp` sull'hosting PHP/FTP. La directory è indipendente dalla API e dal bridge Python. Usa Laravel MCP 0.7.2 e Laravel Passport 13.8.0, con versioni nel lock Composer. Non richiede processi Python persistenti, container o un provider OAuth esterno.
+Questo è il server destinato a `https://mcp.marianialessandro.com/mcp` sull'hosting PHP/FTP. La directory è indipendente dalla API e dal bridge Python. Usa Laravel MCP e Laravel Passport, con versioni nel lock Composer. L'hosting esegue il servizio direttamente in PHP.
 
 Il server usa lo stesso database Laravel per autenticare l'amministratore già esistente, con un modello Passport e un cookie dedicati. Il modello Sanctum dell'API rimane invariato. I dati nutrizionali continuano a essere letti e modificati esclusivamente tramite la API REST; il server MCP non esegue le query nutrizionali direttamente.
 
@@ -64,14 +64,14 @@ Poiché il provider OAuth è ora ospitato nello stesso processo PHP, il servizio
 
 ## Workflow e collaudo
 
-`.github/workflows/deploy-mcp.yml` segue gli altri deploy: push su `main` oppure avvio manuale, test PHP, audit Composer, artifact protetto e FTP verso `mcp.marianialessandro.com/` usando `FTP_SERVER`, `FTP_USERNAME`, `FTP_PASSWORD`. Verifica health, discovery, rifiuto di richieste anonime e protezione di `.env` e chiave privata. Il workflow non esegue migrazioni né configura credenziali sul server.
+`.github/workflows/deploy-mcp.yml` esegue test PHP, audit Composer e deploy FTP su push a `main` o su avvio manuale. Verifica health, discovery, JWKS e protezione dei file privati. Con MCP attivo verifica anche il challenge OAuth di una richiesta anonima e l'apertura della pagina di login. Se il servizio restituisce `503` perché inattivo o da configurare, il workflow lo segnala. Nell'avvio manuale, `require_ready=true` rende questo stato un errore. Configurazione privata e migrazioni si gestiscono sull'hosting.
 
 ```bash
 composer install --no-interaction
 vendor/bin/phpunit --no-progress
 ```
 
-I test coprono protocollo MCP, credenziali errate, ruolo e revoca, login/CSRF, authorization code con PKCE, resource/audience, rinnovo e riutilizzo del refresh token, tutte le 182 descrizioni, filtri read/write, precisione e separazione del token macchina. La suite PHP conta 10 test e 798 assert, superati sia su PHP 8.5 sia su PHP 8.3. Il file SQL è stato importato in MySQL effimero e verificato con i 193 assert del runner nutrizionale esistente. La prova Apache/PHP 8.3 verifica anche discovery, health e protezione dei file privati.
+I test coprono protocollo MCP, credenziali errate, ruolo e revoca, login/CSRF, authorization code con PKCE, resource/audience, rinnovo e riutilizzo del refresh token, tutte le 182 descrizioni, filtri read/write, precisione e separazione del token macchina. Verificano anche che l'endpoint JWKS funzioni senza sessione e che `initialize`, `ping` e `nutrition_status` restino disponibili durante un guasto al catalogo remoto. Il file SQL è stato importato in MySQL effimero e verificato con i 193 assert del runner nutrizionale esistente.
 
 Restano prove online: callback/account ChatGPT effettivo, MFA, login dal dominio pubblico, revoca e rotazione chiavi reali, disponibilità oltre otto ore. Nessun deploy online è stato avviato durante questa implementazione. Il bridge Python/stdio resta disponibile per compatibilità, ma il workflow del dominio usa questo servizio PHP.
 

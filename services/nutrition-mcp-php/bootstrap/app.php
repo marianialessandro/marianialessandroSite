@@ -9,7 +9,7 @@ return Application::configure(basePath: dirname(__DIR__))->withRouting(web: __DI
     Route::middleware('api')->group(base_path('routes/public.php'));
 })->withMiddleware(function (Middleware $middleware): void {
     $middleware->prepend(\App\Http\Middleware\Boundary::class);
-    $middleware->validateCsrfTokens(except: ['mcp', 'oauth/token']);
+    $middleware->validateCsrfTokens(except: ['oauth/token']);
     $middleware->redirectGuestsTo(fn () => route('login'));
 })->withExceptions(function (Exceptions $exceptions): void {
     $exceptions->shouldRenderJsonWhen(fn ($request) => !$request->is('login', 'oauth/authorize'));
