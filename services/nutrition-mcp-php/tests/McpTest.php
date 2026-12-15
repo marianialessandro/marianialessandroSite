@@ -72,7 +72,9 @@ class McpTest extends TestCase
         $this->getJson('/.well-known/oauth-authorization-server')->assertOk()->assertJsonPath('code_challenge_methods_supported.0', 'S256');
         $this->getJson('/mcp')->assertUnauthorized();
         $this->deleteJson('/mcp')->assertUnauthorized();
-        $this->rpc('tools/list')->assertUnauthorized()->assertHeader('WWW-Authenticate');
+        $challenge = 'Bearer resource_metadata="'.config('app.url').'/.well-known/oauth-protected-resource/mcp"';
+        $this->rpc('tools/list')->assertUnauthorized()->assertHeader('WWW-Authenticate', $challenge);
+        $this->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'initialize', 'params' => ['protocolVersion' => '2025-11-25', 'capabilities' => (object) [], 'clientInfo' => ['name' => 'deployment-smoke', 'version' => '1']]], ['Accept' => 'application/json, text/event-stream'])->assertUnauthorized()->assertHeader('WWW-Authenticate', $challenge);
     }
 
     public function test_initialize_list_call_and_hidden_tools(): void

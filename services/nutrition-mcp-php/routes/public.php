@@ -6,6 +6,7 @@ use App\Services\SigningKeys;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Route;
 use Laravel\Mcp\Facades\Mcp;
+use Laravel\Mcp\Server\Middleware\AddWwwAuthenticateHeader;
 
 Route::get('/health', fn () => new JsonResponse(['status' => 'ok']));
 Route::get('/.well-known/jwks.json', function (): JsonResponse {
@@ -21,5 +22,5 @@ foreach (['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected
     Route::get($path, fn () => new JsonResponse(['resource' => config('mcp_nutrition.resource'), 'authorization_servers' => [config('app.url')], 'scopes_supported' => config('mcp_nutrition.scopes'), 'bearer_methods_supported' => ['header']]));
 }
 Route::middleware([PersonalAccess::class, 'throttle:60,1'])->group(function () {
-    Mcp::web('/mcp', NutritionServer::class);
+    Mcp::web('/mcp', NutritionServer::class)->withoutMiddleware(AddWwwAuthenticateHeader::class);
 });
