@@ -159,6 +159,17 @@
 		});
 	}
 
+	async function deleteGuest(guest: Guest) {
+		const confirmation = `Eliminare ${guest.name} dall’elenco? L’eventuale biglietto non sarà più valido e l’ingresso verrà escluso dal conteggio dei presenti.`;
+		if (!window.confirm(confirmation)) return;
+
+		await run(async () => {
+			await capodannoRequest(`/guests/${guest.id}`, 'DELETE');
+			await refresh();
+			notice = 'Invitato eliminato.';
+		});
+	}
+
 	async function changeTicket(guest: Guest, action: 'revoke' | 'delete') {
 		const code = guest.ticket_code;
 		if (!code) return;
@@ -393,7 +404,7 @@
 								>
 							{/if}
 							<button
-								class="delete-ticket"
+								class="destructive-action"
 								type="button"
 								disabled={busy}
 								onclick={() => changeTicket(guest, 'delete')}>Elimina biglietto</button
@@ -403,6 +414,13 @@
 								>Emetti biglietto</button
 							>
 						{/if}
+						<button
+							class="destructive-action"
+							type="button"
+							aria-label={`Elimina invitato ${guest.name}`}
+							disabled={busy}
+							onclick={() => deleteGuest(guest)}>Elimina invitato</button
+						>
 					</div>
 				</li>
 			{:else}
@@ -604,7 +622,7 @@
 	.guest-actions {
 		max-width: 20rem;
 	}
-	.delete-ticket,
+	.destructive-action,
 	.revoked {
 		color: #8d2923;
 	}

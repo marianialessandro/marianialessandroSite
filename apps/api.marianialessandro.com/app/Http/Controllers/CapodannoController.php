@@ -10,6 +10,7 @@ use Illuminate\Http\Response;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class CapodannoController extends Controller
 {
@@ -28,6 +29,20 @@ class CapodannoController extends Controller
         $inserted = CapodannoGuest::query()->insertOrIgnore($guest + ['added_by' => $request->user()->id, 'added_at' => now()]);
 
         return response()->json(['added' => $inserted], $inserted ? 201 : 200);
+    }
+
+    public function deleteGuest(Request $request, string $guestId): Response
+    {
+        DB::transaction(function () use ($request, $guestId) {
+            $guest = CapodannoGuest::withTrashed()->lockForUpdate()->findOrFail($guestId);
+
+            if (! $guest->trashed()) {
+                $guest->forceFill(['identity_key' => null, 'deleted_by' => $request->user()->id])->save();
+                $guest->delete();
+            }
+        }, 3);
+
+        return response()->noContent();
     }
 
     public function import(Request $request): JsonResponse
@@ -54,7 +69,7 @@ class CapodannoController extends Controller
     public function issue(Request $request): JsonResponse
     {
         $input = $request->validate([
-            'ids' => ['required', 'array', 'min:1', 'max:1000', 'list', 'exists:capodanno_guests,id'],
+            'ids' => ['required', 'array', 'min:1', 'max:1000', 'list', Rule::exists('capodanno_guests', 'id')->withoutTrashed()],
             'ids.*' => ['required', 'integer', 'distinct'],
         ]);
         $ids = collect($input['ids'])->sort()->values();
