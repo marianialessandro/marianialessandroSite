@@ -1,9 +1,10 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { downloadTicketPdfs, downloadTicketPng } from '$lib/capodanno-downloads';
 	import {
 		capodannoRequest,
+		hasValidTicket,
 		localTime,
-		ticketPath,
 		type Guest,
 		type ImportRow
 	} from '$lib/capodanno';
@@ -21,6 +22,10 @@
 	let ready = $state(false);
 	let error = $state('');
 	let notice = $state('');
+	let pdfProgress = $state('');
+
+	const validTickets = $derived(guests.filter(hasValidTicket));
+	const present = $derived(validTickets.filter((guest) => guest.checked_in_at).length);
 
 	const visible = $derived(
 		guests.filter((guest) => {
@@ -30,7 +35,13 @@
 				!term ||
 				guest.name.toLocaleLowerCase('it-IT').includes(term) ||
 				(/^\d+$/.test(numbers) && guest.phone.includes(numbers));
-			const state = guest.checked_in_at ? 'present' : guest.issued_at ? 'issued' : 'unissued';
+			const state = guest.revoked_at
+				? 'revoked'
+				: hasValidTicket(guest) && guest.checked_in_at
+					? 'present'
+					: hasValidTicket(guest)
+						? 'issued'
+						: 'unissued';
 			return matches && (status === 'all' || status === state);
 		})
 	);
@@ -134,36 +145,39 @@
 		});
 	}
 
-	async function download(guest: Guest) {
-		const qrCode = guest.ticket_code;
-		if (!qrCode) return;
+	async function downloadAll() {
+		await run(async () => {
+			await refresh();
+			try {
+				const total = await downloadTicketPdfs(guests, (done, count) => {
+					pdfProgress = `Preparazione PDF ${done}/${count}`;
+				});
+				notice = total ? `Inviti nell’archivio: ${total}` : 'Nessun invito disponibile.';
+			} finally {
+				pdfProgress = '';
+			}
+		});
+	}
+
+	async function changeTicket(guest: Guest, action: 'revoke' | 'delete') {
+		const code = guest.ticket_code;
+		if (!code) return;
+
+		const confirmText =
+			action === 'revoke'
+				? `Revocare il biglietto di ${guest.name}? Il QR sarà disattivato e l’eventuale presenza verrà esclusa dal conteggio.`
+				: `Eliminare il biglietto di ${guest.name}? L’invitato resta in elenco e l’eventuale convalida resta nello storico.`;
+		if (!window.confirm(confirmText)) return;
 
 		await run(async () => {
-			const { toCanvas } = await import('qrcode');
-			const url = new URL(ticketPath, window.location.origin);
-			url.hash = qrCode;
-			const qr = document.createElement('canvas');
-			await toCanvas(qr, url.href, { width: 440, margin: 4, errorCorrectionLevel: 'M' });
-			const canvas = document.createElement('canvas');
-			canvas.width = 520;
-			canvas.height = 650;
-			const context = canvas.getContext('2d');
-			if (!context) throw new Error('Impossibile creare l’immagine.');
-			context.fillStyle = '#fff';
-			context.fillRect(0, 0, canvas.width, canvas.height);
-			context.fillStyle = '#171916';
-			context.textAlign = 'center';
-			context.font = 'bold 36px system-ui, sans-serif';
-			context.fillText('Capodanno', 260, 74);
-			context.font = '22px system-ui, sans-serif';
-			context.fillText('31 dicembre 2026', 260, 111);
-			context.drawImage(qr, 40, 130);
-			context.font = 'bold 25px system-ui, sans-serif';
-			context.fillText(guest.name, 260, 604, 456);
-			const link = document.createElement('a');
-			link.href = canvas.toDataURL('image/png');
-			link.download = `Capodanno - ${guest.name.replace(/[^\p{L}\p{N} -]/gu, '_')}.png`;
-			link.click();
+			if (action === 'revoke') {
+				await capodannoRequest('/tickets/revoke', 'POST', { code });
+			} else {
+				await capodannoRequest('/tickets', 'DELETE', { code });
+			}
+
+			await refresh();
+			notice = action === 'revoke' ? 'Biglietto revocato.' : 'Biglietto eliminato.';
 		});
 	}
 </script>
@@ -190,7 +204,7 @@
 			</div>
 			<div>
 				<dt>Presenti</dt>
-				<dd>{guests.filter((guest) => guest.checked_in_at).length}</dd>
+				<dd>{present}</dd>
 			</div>
 		</dl>
 	{/if}
@@ -280,8 +294,17 @@
 	<section class="panel" aria-labelledby="guest-heading">
 		<div class="section-header">
 			<h2 id="guest-heading">Invitati</h2>
-			<button type="button" disabled={busy} onclick={() => run(refresh)}>Aggiorna elenco</button>
+			<div class="list-actions">
+				<button type="button" disabled={busy} onclick={() => run(refresh)}>Aggiorna elenco</button>
+				<button
+					class="primary"
+					type="button"
+					disabled={busy || !validTickets.length}
+					onclick={downloadAll}>Scarica tutti i PDF</button
+				>
+			</div>
 		</div>
+		{#if pdfProgress}<p role="status">{pdfProgress}</p>{/if}
 		<div class="filters">
 			<label>Cerca <input type="search" bind:value={query} placeholder="Nome o telefono" /></label>
 			<label
@@ -291,6 +314,7 @@
 					<option value="unissued">Da emettere</option>
 					<option value="issued">In attesa di ingresso</option>
 					<option value="present">Presenti</option>
+					<option value="revoked">Revocati</option>
 				</select>
 			</label>
 		</div>
@@ -332,17 +356,21 @@
 						<div><strong>{guest.name}</strong><span>{guest.phone}</span></div>
 					</div>
 					<div class="guest-state">
-						{#if guest.checked_in_at}
+						{#if hasValidTicket(guest) && guest.checked_in_at}
 							<strong class="present">Presente</strong>
 							<span
 								>Ingresso {localTime(guest.checked_in_at)}{guest.validator
 									? ` · ${guest.validator.name}`
 									: ''}</span
 							>
-						{:else if guest.issued_at}
+						{:else if guest.issued_at && !guest.revoked_at}
 							<strong>In attesa di ingresso</strong>
-						{:else}
+						{:else if !guest.issued_at}
 							<strong>Da emettere</strong>
+						{/if}
+						{#if guest.revoked_at}
+							<strong class="revoked">Biglietto revocato</strong>
+							<span>Revoca {localTime(guest.revoked_at)}</span>
 						{/if}
 						{#if guest.issued_at}
 							<span
@@ -352,15 +380,30 @@
 							>
 						{/if}
 					</div>
-					{#if guest.ticket_code}
-						<button type="button" disabled={busy} onclick={() => download(guest)}
-							>Scarica biglietto</button
-						>
-					{:else}
-						<button type="button" disabled={busy} onclick={() => issue([guest.id])}
-							>Emetti biglietto</button
-						>
-					{/if}
+					<div class="guest-actions">
+						{#if guest.ticket_code}
+							{#if !guest.revoked_at}
+								<button
+									type="button"
+									disabled={busy}
+									onclick={() => run(() => downloadTicketPng(guest))}>Scarica biglietto</button
+								>
+								<button type="button" disabled={busy} onclick={() => changeTicket(guest, 'revoke')}
+									>Revoca biglietto</button
+								>
+							{/if}
+							<button
+								class="delete-ticket"
+								type="button"
+								disabled={busy}
+								onclick={() => changeTicket(guest, 'delete')}>Elimina biglietto</button
+							>
+						{:else}
+							<button type="button" disabled={busy} onclick={() => issue([guest.id])}
+								>Emetti biglietto</button
+							>
+						{/if}
+					</div>
 				</li>
 			{:else}
 				<li class="empty">
@@ -551,6 +594,23 @@
 	.guest-state strong {
 		font-size: 0.88rem;
 	}
+	.list-actions,
+	.guest-actions {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		gap: 0.4rem;
+	}
+	.guest-actions {
+		max-width: 20rem;
+	}
+	.delete-ticket,
+	.revoked {
+		color: #8d2923;
+	}
+	.revoked {
+		display: block;
+	}
 	.present {
 		color: #176450;
 	}
@@ -604,9 +664,10 @@
 			grid-template-columns: minmax(0, 1fr) auto;
 			gap: 0.45rem 0.55rem;
 		}
-		.guest-list button {
-			grid-column: 2;
-			grid-row: 1 / span 2;
+		.guest-actions {
+			grid-column: 1 / -1;
+			justify-content: flex-start;
+			max-width: none;
 		}
 		.guest-state {
 			grid-column: 1;

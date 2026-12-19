@@ -21,6 +21,8 @@ Route::middleware(['auth:web', 'can:access-capodanno', 'throttle:120,1', 'cache.
     Route::post('/guests', [CapodannoController::class, 'store']);
     Route::post('/guests/import', [CapodannoController::class, 'import']);
     Route::post('/tickets', [CapodannoController::class, 'issue']);
+    Route::post('/tickets/revoke', [CapodannoController::class, 'revoke']);
+    Route::delete('/tickets', [CapodannoController::class, 'deleteTicket']);
     Route::get('/ticket', [CapodannoController::class, 'ticket']);
     Route::post('/ticket', [CapodannoController::class, 'ticket']);
 });

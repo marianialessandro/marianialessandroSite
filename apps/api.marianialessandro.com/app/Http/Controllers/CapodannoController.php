@@ -6,6 +6,7 @@ use App\Models\CapodannoGuest;
 use App\Support\CapodannoGuestList;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -40,7 +41,7 @@ class CapodannoController extends Controller
 
         $now = now();
         $by = $request->user()->id;
-        $records = $rows->where('status', 'ready')->map(fn (array $row) => Arr::only($row, ['name', 'phone', 'identity_key']) + ['added_by' => $by, 'added_at' => $now]);
+        $records = $rows->where('status', 'ready')->map(fn (array $row) => Arr::only($row, ['name', 'phone', 'surname', 'identity_key']) + ['added_by' => $by, 'added_at' => $now]);
         $inserted = DB::transaction(fn () => $records->chunk(100)->sum(fn ($chunk) => CapodannoGuest::query()->insertOrIgnore($chunk->values()->all())), 3);
 
         return response()->json([
@@ -69,24 +70,94 @@ class CapodannoController extends Controller
         return response()->json(['issued' => $issued]);
     }
 
+    public function revoke(Request $request): Response
+    {
+        $code = $this->validatedTicketCode($request);
+
+        DB::transaction(function () use ($request, $code) {
+            $guest = $this->findTicket($code, lock: true);
+
+            if ($guest->revoked_at === null) {
+                $guest->forceFill(['revoked_at' => now(), 'revoked_by' => $request->user()->id])->save();
+            }
+        }, 3);
+
+        return response()->noContent();
+    }
+
+    public function deleteTicket(Request $request): Response
+    {
+        $code = $this->validatedTicketCode($request);
+
+        DB::transaction(function () use ($request, $code) {
+            $guest = $this->findTicket($code, lock: true);
+
+            DB::table('capodanno_ticket_history')->insert([
+                'guest_id' => $guest->id,
+                'issued_at' => $guest->getRawOriginal('issued_at'),
+                'issued_by' => $guest->issued_by,
+                'revoked_at' => $guest->getRawOriginal('revoked_at'),
+                'revoked_by' => $guest->revoked_by,
+                'checked_in_at' => $guest->getRawOriginal('checked_in_at'),
+                'checked_in_by' => $guest->checked_in_by,
+                'deleted_at' => now(),
+                'deleted_by' => $request->user()->id,
+            ]);
+
+            $guest->forceFill([
+                'ticket_code' => null,
+                'issued_at' => null,
+                'issued_by' => null,
+                'revoked_at' => null,
+                'revoked_by' => null,
+                'checked_in_at' => null,
+                'checked_in_by' => null,
+            ])->save();
+        }, 3);
+
+        return response()->noContent();
+    }
+
     public function ticket(Request $request): JsonResponse
     {
-        $input = $request->validate(['code' => ['required', 'string', 'regex:/\A[A-Za-z0-9]{40}\z/']]);
-        $guest = CapodannoGuest::query()->where('ticket_code', $input['code'])->first();
-        abort_if(! $guest || $guest->ticket_code !== $input['code'], 404, 'Biglietto non trovato.');
+        $code = $this->validatedTicketCode($request);
 
-        $changed = $request->isMethod('POST') && CapodannoGuest::query()->whereKey($guest->id)->whereNull('checked_in_at')->update([
-            'checked_in_at' => now(),
-            'checked_in_by' => $request->user()->id,
-        ]);
+        if ($request->isMethod('POST')) {
+            [$guest, $changed] = DB::transaction(function () use ($request, $code) {
+                $guest = $this->findTicket($code, lock: true);
+                $changed = $guest->revoked_at === null && $guest->checked_in_at === null;
 
-        $guest->refresh()->load('validator:id,name');
+                if ($changed) {
+                    $guest->forceFill(['checked_in_at' => now(), 'checked_in_by' => $request->user()->id])->save();
+                }
+
+                return [$guest, $changed];
+            }, 3);
+        } else {
+            $guest = $this->findTicket($code);
+            $changed = false;
+        }
 
         return response()->json([
             'name' => $guest->name,
             'checked_in_at' => $guest->checked_in_at?->toISOString(),
             'validator' => $guest->validator?->name,
             'checked_in_now' => $changed,
+            'revoked_at' => $guest->revoked_at?->toISOString(),
         ]);
+    }
+
+    private function validatedTicketCode(Request $request): string
+    {
+        return $request->validate(['code' => ['required', 'string', 'regex:/\A[A-Za-z0-9]{40}\z/']])['code'];
+    }
+
+    private function findTicket(string $code, bool $lock = false): CapodannoGuest
+    {
+        $query = CapodannoGuest::query()->where('ticket_code', $code);
+        $guest = ($lock ? $query->lockForUpdate() : $query)->first();
+        abort_if(! $guest || $guest->ticket_code !== $code, 404, 'Biglietto non trovato.');
+
+        return $guest;
     }
 }
