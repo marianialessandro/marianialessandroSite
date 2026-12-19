@@ -88,6 +88,26 @@ class NutritionApiTest extends TestCase
         $this->withToken($new)->getJson('/api/nutrition/queries')->assertForbidden();
     }
 
+    public function test_mcp_site_scopes_are_separate_and_account_updates_are_limited(): void
+    {
+        $admin = User::factory()->create();
+        $originalEmail = $admin->email;
+        $key = 'nutrition_mcp_'.str_repeat('c', 43);
+        config(['nutrition_mcp.key_sha256' => hash('sha256', $key), 'nutrition_mcp.admin_id' => $admin->id]);
+        $this->withToken($key)->getJson('/api/mcp/users')->assertForbidden();
+        config(['nutrition_mcp.scopes' => ['site:read']]);
+        $this->withToken($key)->getJson('/api/nutrition/queries')->assertForbidden();
+        $this->withToken($key)->getJson('/api/mcp/users')->assertOk()->assertJsonMissingPath('data.0.password');
+        $this->withToken($key)->putJson('/api/mcp/users/'.$admin->id, ['name' => 'Updated'])->assertForbidden();
+
+        config(['nutrition_mcp.scopes' => ['site:read', 'site:write']]);
+        $this->withToken($key)->putJson('/api/mcp/users/'.$admin->id, ['name' => 'Updated', 'email' => 'other@example.test'])->assertUnprocessable();
+        $this->withToken($key)->putJson('/api/mcp/users/'.$admin->id, ['name' => 'Updated'])->assertOk()->assertJsonPath('data.name', 'Updated');
+        $this->assertSame($originalEmail, $admin->fresh()->email);
+        $this->withToken($key)->postJson('/api/mcp/posts', ['slug' => 'mcp-draft', 'title' => 'MCP draft', 'content' => 'Draft body', 'date' => '2026-12-19', 'tags' => []])->assertCreated();
+        $this->assertDatabaseHas('posts', ['slug' => 'mcp-draft', 'draft' => true]);
+    }
+
     public function test_validation_and_destructive_confirmation_run_before_database_access(): void
     {
         $this->actingAs(User::factory()->create());

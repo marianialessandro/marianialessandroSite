@@ -75,6 +75,14 @@ Per cambiare chiave, generarla in un nuovo file, configurare il nuovo hash su La
 
 Per una prima prova, chiedere al modello di cercare «tutte le giornate», descrivere l'operazione `6.1` ed eseguirla con `parameters: {}`. L'avvio senza `--compact-tools` conserva la modalità stdio storica con un tool per operazione.
 
+### Risorse del sito e del blog
+
+Aggiungere `"--wordpress-url", "https://blog.marianialessandro.com/cms"` agli argomenti del client per abilitare i tool `site_*`. Il modello può consultare e aggiornare articoli Laravel, profili e risorse WordPress. `site_resources` indica i campi e le funzioni disponibili per ogni risorsa, inclusi articoli, pagine, libri, tassonomie, commenti e metadati dei media.
+
+Su Laravel aggiungere `site:read` e, per la scrittura, `site:write` a `NUTRITION_MCP_SCOPES`. Nel file privato `cms/blog-config.php` impostare `BLOG_MCP_KEY_SHA256` con lo stesso hash, `BLOG_MCP_ADMIN_ID` con l'ID dell'amministratore **WordPress** e `BLOG_MCP_SCOPES` con gli scope del blog. Il modello usa lo stesso file di chiave per entrambe le API.
+
+Gli aggiornamenti degli account sono limitati ai dati del profilo. Le operazioni disponibili si trovano nei cataloghi MCP e passano dalla convalida e dai permessi delle rispettive API.
+
 ## Contratto e autorizzazione
 
 `contracts/catalog.json` fotografa i 182 contratti REST; `contracts/operations.md` ne elenca scope e abilitazione. `export_contracts.py` aggiorna entrambi senza accesso ai dati; CI controlla che non divergano da Laravel.

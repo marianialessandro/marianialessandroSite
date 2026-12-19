@@ -80,7 +80,9 @@ jobs:
       - name: 📦 Install dependencies
         run: npm ci
 
-      - name: 🔎 Audit production dependencies
+      # The WordPress artifact deploys PHP, hand-written browser JavaScript and extracted CSS.
+      - name: 🔎 Audit Laravel frontend production dependencies
+        if: env.PUBLIC_CMS_PROVIDER == 'laravel'
         run: npm audit --omit=dev --audit-level=high
 
       - name: Setup PHP for WordPress

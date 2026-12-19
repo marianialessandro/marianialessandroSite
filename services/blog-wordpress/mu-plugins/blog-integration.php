@@ -8,6 +8,7 @@ defined('ABSPATH') || exit;
 
 require_once __DIR__ . '/blog-integration/legacy-import.php';
 require_once __DIR__ . '/blog-integration/books.php';
+require_once __DIR__ . '/blog-integration/mcp.php';
 
 add_action('rest_api_init', function () {
     $definition = [
@@ -15,8 +16,23 @@ add_action('rest_api_init', function () {
         'permission_callback' => '__return_true',
         'callback' => function () {
             global $wp_db_version;
-            $ready = PHP_VERSION_ID >= 80300 && class_exists('DOMDocument') && extension_loaded('mbstring') && (int) get_option('db_version') === $wp_db_version && (bool) get_role('administrator');
-            return new WP_REST_Response(['status' => $ready ? 'ok' : 'not_ready'], $ready ? 200 : 503);
+            $installedSchema = (int) get_option('db_version');
+            $requiredSchema = (int) $wp_db_version;
+            $schemaState = match ($installedSchema <=> $requiredSchema) {
+                -1 => 'upgrade_required',
+                1 => 'ahead_of_code',
+                default => 'current',
+            };
+            $checks = [
+                'php' => PHP_VERSION_ID >= 80300,
+                'dom' => class_exists('DOMDocument'),
+                'mbstring' => extension_loaded('mbstring'),
+                'database_schema' => $installedSchema > 0 && $schemaState === 'current',
+                'administrator_role' => (bool) get_role('administrator'),
+            ];
+            $ready = !in_array(false, $checks, true);
+            $payload = $ready ? ['status' => 'ok'] : ['status' => 'not_ready', 'checks' => $checks, 'schema_state' => $schemaState];
+            return new WP_REST_Response($payload, $ready ? 200 : 503, ['Cache-Control' => 'no-store']);
         },
     ];
     register_rest_route('portfolio/v1', '/health', $definition);
