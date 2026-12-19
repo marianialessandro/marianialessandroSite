@@ -31,7 +31,8 @@ add_action('rest_api_init', function () {
                 'administrator_role' => (bool) get_role('administrator'),
             ];
             $ready = !in_array(false, $checks, true);
-            return new WP_REST_Response(['status' => $ready ? 'ok' : 'not_ready', 'checks' => $checks, 'schema_state' => $schemaState], $ready ? 200 : 503, ['Cache-Control' => 'no-store']);
+            $payload = $ready ? ['status' => 'ok'] : ['status' => 'not_ready', 'checks' => $checks, 'schema_state' => $schemaState];
+            return new WP_REST_Response($payload, $ready ? 200 : 503, ['Cache-Control' => 'no-store']);
         },
     ];
     register_rest_route('portfolio/v1', '/health', $definition);
