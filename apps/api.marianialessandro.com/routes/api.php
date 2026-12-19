@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\CapodannoController;
 use App\Http\Controllers\PostController;
 use App\Http\Controllers\UploadController;
 use App\Http\Controllers\UserController;
@@ -8,6 +9,21 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 
 Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:admin-login');
+
+Route::post('/apps/auth/login', [AuthController::class, 'appsLogin'])->middleware('throttle:admin-login');
+Route::middleware(['auth:web'])->prefix('apps/auth')->group(function () {
+    Route::get('/me', [AuthController::class, 'appsMe']);
+    Route::post('/logout', [AuthController::class, 'logout']);
+});
+
+Route::middleware(['auth:web', 'can:access-capodanno', 'throttle:120,1', 'cache.headers:no_store;private'])->prefix('capodanno')->group(function () {
+    Route::get('/guests', [CapodannoController::class, 'index']);
+    Route::post('/guests', [CapodannoController::class, 'store']);
+    Route::post('/guests/import', [CapodannoController::class, 'import']);
+    Route::post('/tickets', [CapodannoController::class, 'issue']);
+    Route::get('/ticket', [CapodannoController::class, 'ticket']);
+    Route::post('/ticket', [CapodannoController::class, 'ticket']);
+});
 
 Route::get('/posts', [PostController::class, 'index']);
 Route::get('/posts/{post}', [PostController::class, 'show']);

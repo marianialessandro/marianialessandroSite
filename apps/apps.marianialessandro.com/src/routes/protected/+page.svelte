@@ -1,3 +1,13 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import { fetchMe } from '$lib/auth';
+
+	let allowed = $state(false);
+	onMount(async () => {
+		allowed = Boolean((await fetchMe().catch(() => null))?.can_access_capodanno);
+	});
+</script>
+
 <svelte:head>
 	<title>Area protetta — Apps</title>
 </svelte:head>
@@ -5,10 +15,9 @@
 <section class="protected-home">
 	<p class="eyebrow">Area privata</p>
 	<h1>Applicazioni protette</h1>
-	<p>
-		Tutto ciò che vive sotto <code>/protected</code> richiede una sessione autenticata. Le
-		applicazioni pubblicate fuori da questo namespace restano invece accessibili senza login.
-	</p>
+	{#if allowed}
+		<a class="app-entry" href="/protected/capodanno/">Biglietti di Capodanno</a>
+	{/if}
 </section>
 
 <style>
@@ -33,16 +42,14 @@
 		line-height: 0.98;
 	}
 
-	p:last-child {
-		max-width: 42rem;
-		margin: 1.5rem 0 0;
-		color: var(--muted);
-		font-size: 1.05rem;
-		line-height: 1.65;
-	}
-
-	code {
-		font-family: var(--font-mono);
-		font-size: 0.92em;
+	.app-entry {
+		display: inline-block;
+		margin-top: 1.5rem;
+		padding: 0.8rem 1.1rem;
+		border: 1px solid var(--line);
+		border-radius: 0.75rem;
+		background: white;
+		color: var(--fg);
+		font-weight: 700;
 	}
 </style>

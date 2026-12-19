@@ -32,7 +32,7 @@
 
 		try {
 			await logout();
-			await goto('/login');
+			await goto('/login/');
 		} catch (error) {
 			authError = error instanceof Error ? error.message : 'Disconnessione non riuscita.';
 		}

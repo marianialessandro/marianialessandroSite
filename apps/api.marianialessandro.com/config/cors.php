@@ -9,7 +9,8 @@ return [
     |
     | Allows trusted first-party frontends to call the JSON API directly from
     | the browser. Credentials are session cookies, so production must list
-    | the exact trusted frontend origins in CORS_ALLOWED_ORIGINS.
+    | the exact trusted frontend origins in CORS_ALLOWED_ORIGINS. The Apps
+    | portal has its own explicit first-party origin.
     |
     */
 
@@ -17,13 +18,10 @@ return [
 
     'allowed_methods' => ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
 
-    'allowed_origins' => array_values(array_filter(array_map(
-        'trim',
-        explode(',', env(
-            'CORS_ALLOWED_ORIGINS',
-            'http://localhost:5175,http://localhost:5176,https://blog.marianialessandro.com,https://apps.marianialessandro.com'
-        ))
-    ))),
+    'allowed_origins' => array_values(array_unique(array_filter(array_map('trim', [
+        ...explode(',', env('CORS_ALLOWED_ORIGINS', 'http://localhost:5175,http://localhost:5176,https://blog.marianialessandro.com')),
+        env('APPS_PORTAL_ORIGIN', 'https://apps.marianialessandro.com'),
+    ])))),
 
     'allowed_origins_patterns' => [],
 

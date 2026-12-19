@@ -205,6 +205,12 @@ The `is_admin` migration preserves all existing accounts as administrators;
 new accounts are unprivileged by default unless created through the protected
 admin account interface or `php artisan users:create-admin`.
 
+### Biglietti di Capodanno
+
+L'app è disponibile su `apps.marianialessandro.com/protected/capodanno/`. Il portale accetta un CSV con le colonne `nome` e `telefono` e, facoltativamente, `cognome`. I biglietti si scaricano come immagini PNG.
+
+Su hosting FTP applica [la migrazione SQL di Capodanno](apps/api.marianialessandro.com/database/phpmyadmin/002-capodanno-guests.sql) al database Laravel esistente. Su un'installazione con accesso ad Artisan, usa la migrazione Laravel. Gli account dedicati sono utenti con `can_access_capodanno=1` e `is_admin=0`. L'origine HTTPS del portale è configurabile con `APPS_PORTAL_ORIGIN`.
+
 ## MCP nutrizionale remoto
 
 Per l'hosting PHP/FTP il server è nella directory indipendente [`services/nutrition-mcp-php`](services/nutrition-mcp-php/README.md), con OAuth Passport sulla propria infrastruttura e deploy FTP tramite `CD - Deploy mcp.marianialessandro.com`. Le API nutrizionali e il loro login Sanctum rimangono separati.

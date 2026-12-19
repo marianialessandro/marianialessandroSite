@@ -13,9 +13,19 @@ use Illuminate\Validation\ValidationException;
 class AuthController extends Controller
 {
     /**
-     * Authenticate and issue a personal access token.
+     * Authenticate an administrator and start a browser session.
      */
     public function login(Request $request)
+    {
+        return $this->authenticate($request, fn (User $user) => $user->is_admin);
+    }
+
+    public function appsLogin(Request $request)
+    {
+        return $this->authenticate($request, fn (User $user) => $user->is_admin || $user->can_access_capodanno);
+    }
+
+    private function authenticate(Request $request, callable $hasAccess)
     {
         $request->merge([
             'email' => Str::lower(trim((string) $request->input('email'))),
@@ -31,7 +41,7 @@ class AuthController extends Controller
         if (
             ! $user
             || ! Hash::check($credentials['password'], $user->password)
-            || ! $user->is_admin
+            || ! $hasAccess($user)
         ) {
             throw ValidationException::withMessages([
                 'email' => ['The provided credentials are incorrect.'],
@@ -47,7 +57,7 @@ class AuthController extends Controller
     }
 
     /**
-     * Revoke the token used for the current request.
+     * End the current browser session.
      */
     public function logout(Request $request)
     {
@@ -61,6 +71,14 @@ class AuthController extends Controller
     /**
      * Return the authenticated user.
      */
+    public function appsMe(Request $request)
+    {
+        $user = $request->user();
+        abort_unless($user->is_admin || $user->can_access_capodanno, 403);
+
+        return (new UserResource($user))->additional(['can_access_capodanno' => $user->can_access_capodanno]);
+    }
+
     public function me(Request $request)
     {
         return new UserResource($request->user());

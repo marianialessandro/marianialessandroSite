@@ -9,8 +9,8 @@
 	let loading = false;
 
 	function safeRedirect(): string {
-		const requested = page.url.searchParams.get('redirect') ?? '/protected';
-		return requested.startsWith('/protected') ? requested : '/protected';
+		const requested = page.url.searchParams.get('redirect') ?? '/protected/';
+		return requested.startsWith('/protected/') ? requested + page.url.hash : '/protected/';
 	}
 
 	async function handleSubmit() {
@@ -36,7 +36,7 @@
 	<form class="login-card" on:submit|preventDefault={handleSubmit}>
 		<p class="eyebrow">apps.marianialessandro.com</p>
 		<h1>Accedi alle applicazioni protette</h1>
-		<p class="intro">Usa le stesse credenziali dell'area amministrativa del blog.</p>
+		<p class="intro">Usa le credenziali del tuo account.</p>
 
 		<label>
 			<span>Email</span>
