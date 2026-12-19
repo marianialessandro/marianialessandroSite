@@ -36,6 +36,45 @@ python3 scripts/test_nutrition_mysql.py
 
 Il runner MySQL avvia Docker e usa un database effimero; non punta al database di produzione. La suite PHP senza Docker salta il caso MySQL dedicato.
 
+## Uso con un modello locale
+
+Un host MCP con trasporto stdio può avviare direttamente il bridge, anche quando il modello usa un runtime locale come Ollama. Con `--compact-tools`, il modello riceve tre tool e scopre i contratti dal catalogo dell'API in base ai permessi effettivi del token.
+
+1. `nutrition_search` cerca per testo, ID o permesso. La ricerca vuota elenca le operazioni accessibili con paginazione.
+2. `nutrition_describe` restituisce lo schema dei parametri per l'ID scelto.
+3. `nutrition_execute` valida i parametri e invia la richiesta a Laravel. Per cancellazione e manutenzione, `confirm: true` va inserito in `parameters`.
+
+### Chiave dedicata senza login
+
+Generare la chiave una volta sulla macchina dell'AI. Il comando salva la chiave in un nuovo file privato e stampa soltanto il valore da configurare su Laravel.
+
+```bash
+mkdir -p ~/.config/nutrition-mcp
+services/nutrition-mcp/.venv/bin/python services/nutrition-mcp/server.py --generate-key ~/.config/nutrition-mcp/api-key
+```
+
+Nel `.env` privato dell'API impostare `NUTRITION_MCP_KEY_SHA256` con il valore stampato e `NUTRITION_MCP_ADMIN_ID` con l'ID del proprio amministratore Laravel. Il permesso predefinito è `nutrition:read`. Per autorizzare anche le scritture, impostare `NUTRITION_MCP_SCOPES="nutrition:read nutrition:write"`. Se l'API usa configurazione in cache, rigenerarla dopo ogni modifica con `php artisan config:cache`. La chiave autentica solo le rotte nutrizionali e resta valida fino alla revoca o rotazione. Per revocarla svuotare `NUTRITION_MCP_KEY_SHA256` e aggiornare la configurazione in cache, se presente.
+
+Esempio per un host che usa `mcp.json`, come LM Studio. Configurare il percorso assoluto del file chiave.
+
+```json
+{
+  "mcpServers": {
+    "nutrition": {
+      "command": "/percorso/monorepo/services/nutrition-mcp/.venv/bin/python",
+      "args": ["/percorso/monorepo/services/nutrition-mcp/server.py", "--compact-tools", "--token-file", "/percorso/config/nutrition-mcp/api-key"],
+      "env": {
+        "NUTRITION_API_URL": "https://api.marianialessandro.com/api/nutrition"
+      }
+    }
+  }
+}
+```
+
+Per cambiare chiave, generarla in un nuovo file, configurare il nuovo hash su Laravel e riavviare il client con il nuovo percorso. I client che usano il [token Sanctum a scadenza breve](../../apps/api.marianialessandro.com/docs/nutrition-api.md#emissione-e-revoca-dei-token) possono passarlo tramite `NUTRITION_API_TOKEN`.
+
+Per una prima prova, chiedere al modello di cercare «tutte le giornate», descrivere l'operazione `6.1` ed eseguirla con `parameters: {}`. L'avvio senza `--compact-tools` conserva la modalità stdio storica con un tool per operazione.
+
 ## Contratto e autorizzazione
 
 `contracts/catalog.json` fotografa i 182 contratti REST; `contracts/operations.md` ne elenca scope e abilitazione. `export_contracts.py` aggiorna entrambi senza accesso ai dati; CI controlla che non divergano da Laravel.

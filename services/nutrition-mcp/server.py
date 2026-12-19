@@ -2,6 +2,7 @@
 import argparse
 import asyncio
 import logging
+from pathlib import Path
 
 
 def parser():
@@ -9,14 +10,37 @@ def parser():
     result.add_argument('--transport', choices=['stdio', 'streamable-http'], default='stdio', help='Transport (default: stdio with NUTRITION_API_URL/NUTRITION_API_TOKEN).')
     result.add_argument('--host', default='127.0.0.1', help='HTTP bind address (default: 127.0.0.1).')
     result.add_argument('--port', type=int, default=8000, help='HTTP bind port (default: 8000).')
+    result.add_argument('--compact-tools', action='store_true', help='Use search, describe and execute tools over stdio with the Nutrition API token.')
+    keys = result.add_mutually_exclusive_group()
+    keys.add_argument('--generate-key', type=Path, metavar='FILE', help='Write a new private key to FILE and print only its server-side SHA-256 configuration.')
+    keys.add_argument('--token-file', type=Path, metavar='FILE', help='Read a private MCP key from FILE in compact stdio mode.')
     return result
 
 
 def main(argv=None):
-    args = parser().parse_args(argv)
+    cli = parser()
+    args = cli.parse_args(argv)
+    if args.generate_key:
+        from key_file import generate_key
+        try:
+            digest = generate_key(args.generate_key.expanduser())
+        except FileExistsError:
+            cli.error('Key file already exists.')
+        except OSError:
+            cli.error('Cannot create the key file.')
+        print(f'NUTRITION_MCP_KEY_SHA256={digest}')
+        return
+    if args.compact_tools and args.transport != 'stdio':
+        cli.error('--compact-tools requires --transport stdio.')
+    if args.token_file and not args.compact_tools:
+        cli.error('--token-file requires --compact-tools.')
     if args.transport == 'stdio':
-        from legacy_stdio import main as run_stdio
-        asyncio.run(run_stdio())
+        if args.compact_tools:
+            from compact_stdio import main as run_compact
+            run_compact(args.token_file.expanduser() if args.token_file else None)
+        else:
+            from legacy_stdio import main as run_stdio
+            asyncio.run(run_stdio())
     else:
         import uvicorn
         from configuration import Settings

@@ -56,6 +56,38 @@ class NutritionApiTest extends TestCase
         $this->withToken($token)->getJson('/api/nutrition/queries')->assertForbidden();
     }
 
+    public function test_mcp_key_is_read_only_and_cannot_access_administration(): void
+    {
+        $admin = User::factory()->create();
+        $key = 'nutrition_mcp_'.str_repeat('a', 43);
+        config(['nutrition_mcp.key_sha256' => hash('sha256', $key), 'nutrition_mcp.admin_id' => $admin->id]);
+
+        $this->mock(QueryExecutor::class)->shouldReceive('execute')->once()->withArgs(fn ($operation, $parameters) => $operation['id'] === '6.1' && $parameters === [])->andReturn(['results' => []]);
+        $this->withToken($key)->getJson('/api/nutrition/queries')->assertOk()->assertJsonCount(122, 'data');
+        $this->withToken($key)->postJson('/api/nutrition/queries/6.1/execute')->assertOk();
+        $this->withToken($key)->postJson('/api/nutrition/queries/5.1/execute')->assertForbidden();
+        $this->withToken($key)->postJson('/api/nutrition/tokens')->assertUnauthorized();
+        $this->withToken($key)->getJson('/api/admin/posts')->assertUnauthorized();
+    }
+
+    public function test_mcp_key_rotation_and_admin_revocation_take_effect_on_next_request(): void
+    {
+        $admin = User::factory()->create();
+        $old = 'nutrition_mcp_'.str_repeat('a', 43);
+        $new = 'nutrition_mcp_'.str_repeat('b', 43);
+        config(['nutrition_mcp.key_sha256' => '', 'nutrition_mcp.admin_id' => $admin->id]);
+        $this->withToken($old)->getJson('/api/nutrition/queries')->assertUnauthorized();
+
+        config(['nutrition_mcp.key_sha256' => hash('sha256', $old)]);
+        $this->withToken($old)->getJson('/api/nutrition/queries')->assertOk();
+        config(['nutrition_mcp.key_sha256' => hash('sha256', $new)]);
+        $this->withToken($old)->getJson('/api/nutrition/queries')->assertUnauthorized();
+        $this->withToken($new)->getJson('/api/nutrition/queries')->assertOk();
+
+        $admin->update(['is_admin' => false]);
+        $this->withToken($new)->getJson('/api/nutrition/queries')->assertForbidden();
+    }
+
     public function test_validation_and_destructive_confirmation_run_before_database_access(): void
     {
         $this->actingAs(User::factory()->create());
