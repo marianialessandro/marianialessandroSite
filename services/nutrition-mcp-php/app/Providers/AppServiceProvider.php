@@ -15,6 +15,7 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        config(['mcp.allowed_origins' => config('mcp_nutrition.origins')]);
         Passport::useAccessTokenEntity(ResourceAccessToken::class);
         Passport::tokensExpireIn(now()->addMinutes(10));
         Passport::refreshTokensExpireIn(now()->addDays(7));

@@ -21,7 +21,8 @@ class Handler(BaseHTTPRequestHandler):
         data = {'data': [{'id': '6.1', 'description': 'Read', 'ability': 'nutrition:read', 'inputSchema': schema}, {'id': '17.10', 'description': 'Delete', 'ability': 'nutrition:delete', 'inputSchema': schema}]}
         self.send_response(200)
         self.end_headers()
-        self.wfile.write(json.dumps(data).encode())
+        response = data['data'][0] if self.path == '/queries/6.1' else data
+        self.wfile.write(json.dumps(response).encode())
 
     def do_POST(self):
         self.requests.append(self.headers.get('Authorization'))
@@ -31,6 +32,31 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps({'received': payload}).encode())
 
 class McpTest(unittest.TestCase):
+    def test_compact_stdio_discovers_and_executes_by_id(self):
+        http = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        threading.Thread(target=http.serve_forever, daemon=True).start()
+
+        async def exercise():
+            import sys
+            parameters = StdioServerParameters(command=sys.executable, args=[str(Path(__file__).with_name('server.py')), '--compact-tools'], env={'NUTRITION_API_URL': f'http://127.0.0.1:{http.server_port}', 'NUTRITION_API_TOKEN': 'test-token'})
+            async with stdio_client(parameters) as (read, write):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    listed = await session.list_tools()
+                    self.assertEqual({'nutrition_search', 'nutrition_describe', 'nutrition_execute'}, {tool.name for tool in listed.tools})
+                    search = await session.call_tool('nutrition_search', {'query': 'read'})
+                    self.assertEqual('6.1', search.structuredContent['operations'][0]['id'])
+                    described = await session.call_tool('nutrition_describe', {'operation_id': '6.1'})
+                    self.assertEqual({}, described.structuredContent['parameters_schema']['properties'])
+                    result = await session.call_tool('nutrition_execute', {'operation_id': '6.1', 'parameters': {}})
+                    self.assertEqual({'parameters': {}}, result.structuredContent['received'])
+
+        try:
+            asyncio.run(exercise())
+        finally:
+            http.shutdown()
+            http.server_close()
+
     def test_stdio_round_trip(self):
         http = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
         threading.Thread(target=http.serve_forever, daemon=True).start()

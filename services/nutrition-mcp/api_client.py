@@ -65,9 +65,9 @@ async def legacy_request(path, payload=None):
     return response.json()
 
 
-def legacy_configuration():
+def legacy_configuration(token=None):
     import os
     from configuration import secure_url
     url = os.environ['NUTRITION_API_URL'].rstrip('/')
     secure_url(url, loopback=True)
-    return url, os.environ['NUTRITION_API_TOKEN']
+    return url, os.environ['NUTRITION_API_TOKEN'] if token is None else token

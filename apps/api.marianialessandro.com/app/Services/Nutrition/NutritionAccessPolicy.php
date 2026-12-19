@@ -13,7 +13,7 @@ class NutritionAccessPolicy
         if (!$request->user()?->is_admin) {
             return false;
         }
-        if ($request->attributes->has('nutrition_service')) {
+        if ($request->attributes->has('nutrition_scopes')) {
             return in_array($ability, $request->attributes->get('nutrition_scopes', []), true);
         }
         return $request->user()->tokenCan($ability);
