@@ -8,6 +8,7 @@ defined('ABSPATH') || exit;
 
 require_once __DIR__ . '/blog-integration/legacy-import.php';
 require_once __DIR__ . '/blog-integration/books.php';
+require_once __DIR__ . '/blog-integration/mcp.php';
 
 add_action('rest_api_init', function () {
     $definition = [

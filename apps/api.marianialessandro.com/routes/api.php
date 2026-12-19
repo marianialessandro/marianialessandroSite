@@ -1,9 +1,11 @@
 <?php
 
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\McpContentController;
 use App\Http\Controllers\PostController;
 use App\Http\Controllers\UploadController;
 use App\Http\Controllers\UserController;
+use App\Http\Middleware\AuthenticateMcpKey;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 
@@ -64,4 +66,19 @@ Route::middleware(['auth:web', 'admin', 'throttle:10,1'])->prefix('nutrition/tok
     Route::get('/', [\App\Http\Controllers\NutritionTokenController::class, 'index']);
     Route::post('/', [\App\Http\Controllers\NutritionTokenController::class, 'store']);
     Route::delete('/{token}', [\App\Http\Controllers\NutritionTokenController::class, 'destroy']);
+});
+
+Route::prefix('mcp')->group(function () {
+    Route::middleware([AuthenticateMcpKey::class.':site:read', 'throttle:60,1'])->group(function () {
+        Route::get('/posts', [McpContentController::class, 'posts']);
+        Route::get('/posts/{post}', [PostController::class, 'adminShow'])->whereNumber('post');
+        Route::get('/users', [McpContentController::class, 'users']);
+        Route::get('/users/{user}', [McpContentController::class, 'user'])->whereNumber('user');
+    });
+
+    Route::middleware([AuthenticateMcpKey::class.':site:write', 'throttle:60,1'])->group(function () {
+        Route::post('/posts', [McpContentController::class, 'storePost']);
+        Route::put('/posts/{post}', [PostController::class, 'update'])->whereNumber('post');
+        Route::put('/users/{user}', [McpContentController::class, 'updateUser'])->whereNumber('user');
+    });
 });

@@ -2,6 +2,10 @@
 
 // Run exclusively in the isolated compose database; never against a real installation.
 define('WP_INSTALLING', true);
+$mcpKey = 'nutrition_mcp_'.str_repeat('a', 43);
+putenv('BLOG_MCP_KEY_SHA256='.hash('sha256', $mcpKey));
+putenv('BLOG_MCP_ADMIN_ID=1');
+putenv('BLOG_MCP_SCOPES=site:read site:write');
 require '/var/www/html/wp-load.php';
 require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 if (DB_NAME !== 'blog_wordpress_local') {
@@ -67,6 +71,22 @@ wp_set_current_user(0);
 $response = rest_do_request(new WP_REST_Request('GET', '/wp/v2/posts'));
 $published = array_column($response->get_data(), 'id');
 verify(in_array($post->ID, $published, true) && !in_array(get_page_by_path('legacy-draft', OBJECT, 'post')->ID, $published, true), 'anonymous REST API exposes published posts only');
+$mcpRequest = new WP_REST_Request('GET', '/portfolio-mcp/v1/posts');
+verify(rest_do_request($mcpRequest)->get_status() === 401, 'anonymous MCP requests are denied');
+$mcpRequest->set_header('Authorization', 'Bearer '.$mcpKey);
+$mcpRequest->set_query_params(['search' => 'Legacy']);
+$mcpPosts = rest_do_request($mcpRequest);
+verify($mcpPosts->get_status() === 200 && in_array(get_page_by_path('legacy-draft', OBJECT, 'post')->ID, array_column($mcpPosts->get_data(), 'id'), true), 'authorized MCP search includes drafts');
+$mcpUpdate = new WP_REST_Request('POST', '/portfolio-mcp/v1/posts/'.$post->ID);
+$mcpUpdate->set_header('Authorization', 'Bearer '.$mcpKey);
+$mcpUpdate->set_header('Content-Type', 'application/json');
+$mcpUpdate->set_body('{"title":"Updated through MCP"}');
+verify(rest_do_request($mcpUpdate)->get_status() === 200 && get_post($post->ID)->post_title === 'Updated through MCP', 'MCP writes go through the WordPress REST API');
+$credentialUpdate = new WP_REST_Request('POST', '/portfolio-mcp/v1/users/1');
+$credentialUpdate->set_header('Authorization', 'Bearer '.$mcpKey);
+$credentialUpdate->set_header('Content-Type', 'application/json');
+$credentialUpdate->set_body('{"roles":["subscriber"]}');
+verify(rest_do_request($credentialUpdate)->get_status() === 400 && get_current_user_id() === 0, 'MCP cannot change account roles and restores the original request user');
 try {
     portfolio_import_legacy_batch();
     throw new RuntimeException('Anonymous import unexpectedly succeeded');
