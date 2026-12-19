@@ -83,6 +83,12 @@ Su Laravel aggiungere `site:read` e, per la scrittura, `site:write` a `NUTRITION
 
 Gli aggiornamenti degli account sono limitati ai dati del profilo. Le operazioni disponibili si trovano nei cataloghi MCP e passano dalla convalida e dai permessi delle rispettive API.
 
+### SQL sui record tramite l’API del sito
+
+L'endpoint `POST /api/mcp/sql` accetta la chiave MCP con scope `sql:dml` e un corpo come `{"sql":"SELECT COUNT(*) FROM posts","row_limit":10}`. Esegue una sola istruzione fra `SELECT`, `INSERT`, `UPDATE` e `DELETE`, anche con CTE. Restituisce colonne e righe oppure il numero di record modificati. Le operazioni provenienti dalle normali API continuano a usare i propri endpoint.
+
+Su Laravel configurare `MCP_SQL_DB_USERNAME` e `MCP_SQL_DB_PASSWORD` con un utente MySQL dedicato che abbia soltanto `SELECT`, `INSERT`, `UPDATE` e `DELETE` sul database del sito. Il backend rifiuta account con privilegi aggiuntivi o abilitati su altri schemi. Host, porta e schema ereditano le impostazioni del database Laravel e si possono impostare con `MCP_SQL_DB_HOST`, `MCP_SQL_DB_PORT` e `MCP_SQL_DB_DATABASE`. Aggiungere `sql:dml` agli scope della chiave. Dalla macchina dell'AI aggiungere `--sql-api` agli argomenti del client in modalità `--compact-tools --token-file FILE`. La connessione MySQL avviene sul server dell'API.
+
 ## Contratto e autorizzazione
 
 `contracts/catalog.json` fotografa i 182 contratti REST; `contracts/operations.md` ne elenca scope e abilitazione. `export_contracts.py` aggiorna entrambi senza accesso ai dati; CI controlla che non divergano da Laravel.
