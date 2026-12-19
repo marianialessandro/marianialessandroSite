@@ -116,4 +116,35 @@ class CapodannoTest extends TestCase
         $this->getJson('/api/capodanno/ticket?code='.$newCode)->assertOk()->assertJsonPath('checked_in_at', null);
     }
 
+
+    public function test_deleting_a_guest_invalidates_the_qr_and_allows_importing_the_same_guest_again(): void
+    {
+        $issuer = $this->operator();
+        $operator = $this->operator();
+        $fields = ['name' => 'Mario Rossi', 'phone' => '3334445566'];
+        $this->actingAs($issuer, 'web')->postJson('/api/capodanno/guests', $fields)->assertCreated();
+        $id = $this->getJson('/api/capodanno/guests')->json('guests.0.id');
+        $this->postJson('/api/capodanno/tickets', ['ids' => [$id]])->assertOk();
+        $code = $this->getJson('/api/capodanno/guests')->json('guests.0.ticket_code');
+        $this->postJson('/api/capodanno/ticket', ['code' => $code])->assertJsonPath('checked_in_now', true);
+
+        $this->actingAs($operator, 'web')->deleteJson('/api/capodanno/guests/'.$id)->assertNoContent();
+        $this->actingAs($issuer, 'web')->deleteJson('/api/capodanno/guests/'.$id)->assertNoContent();
+        $this->getJson('/api/capodanno/guests')->assertExactJson(['guests' => []]);
+        $this->getJson('/api/capodanno/ticket?code='.$code)->assertNotFound();
+        $this->postJson('/api/capodanno/ticket', ['code' => $code])->assertNotFound();
+        $this->postJson('/api/capodanno/tickets', ['ids' => [$id]])->assertUnprocessable();
+        $this->assertSoftDeleted('capodanno_guests', ['id' => $id]);
+        $this->assertDatabaseHas('capodanno_guests', ['id' => $id, 'ticket_code' => $code, 'checked_in_by' => $issuer->id, 'deleted_by' => $operator->id, 'identity_key' => null]);
+
+        $csv = UploadedFile::fake()->createWithContent('invitati.csv', "nome,telefono
+Mario Rossi,3334445566
+");
+        $this->withHeader('Accept', 'application/json')->post('/api/capodanno/guests/import', ['csv' => $csv, 'confirm' => '1'])
+            ->assertExactJson(['added' => 1, 'duplicates' => 0, 'invalid' => 0]);
+        $newGuest = $this->getJson('/api/capodanno/guests')->assertJsonCount(1, 'guests')->json('guests.0');
+        $this->assertNotSame($id, $newGuest['id']);
+        $this->assertNull($newGuest['ticket_code']);
+        $this->assertNull($newGuest['checked_in_at']);
+    }
 }
