@@ -1,0 +1,59 @@
+import { authedFetch } from '$lib/auth';
+
+export type Guest = {
+	id: number;
+	name: string;
+	phone: string;
+	ticket_code: string | null;
+	issued_at: string | null;
+	checked_in_at: string | null;
+	issuer: { name: string } | null;
+	validator: { name: string } | null;
+};
+
+export type ImportRow = {
+	row: number;
+	name: string;
+	phone: string;
+	status: 'ready' | 'duplicate' | 'invalid';
+	message?: string;
+};
+
+export type Ticket = {
+	name: string;
+	checked_in_at: string | null;
+	validator: string | null;
+	checked_in_now: boolean;
+};
+
+export const ticketPath = '/protected/capodanno/verifica/';
+
+export async function capodannoRequest<T>(path: string, method = 'GET', body?: object): Promise<T> {
+	const response = await authedFetch(`/capodanno${path}`, {
+		method,
+		body: body instanceof FormData || body === undefined ? body : JSON.stringify(body)
+	});
+	const payload = await response.json().catch(() => null);
+
+	if (!response.ok) {
+		const messages = payload?.errors ? Object.values(payload.errors).flat().join(' ') : '';
+		const forbidden = 'Questo account non ha accesso ai biglietti di Capodanno.';
+		throw new Error(
+			response.status === 403
+				? forbidden
+				: messages || payload?.message || 'Operazione non riuscita.'
+		);
+	}
+
+	return payload as T;
+}
+
+const time = new Intl.DateTimeFormat('it-IT', {
+	timeZone: 'Europe/Rome',
+	dateStyle: 'short',
+	timeStyle: 'short'
+});
+
+export function localTime(timestamp: string): string {
+	return time.format(new Date(timestamp));
+}

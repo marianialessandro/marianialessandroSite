@@ -12,6 +12,7 @@ export type AuthUser = {
 	name: string;
 	email: string;
 	is_admin: boolean;
+	can_access_capodanno?: boolean;
 	created_at: string;
 };
 
@@ -89,7 +90,7 @@ async function apiFetch(path: string, init: RequestInit = {}, retryCsrf = true):
 }
 
 export async function login(email: string, password: string): Promise<AuthUser> {
-	const response = await apiFetch('/auth/login', {
+	const response = await apiFetch('/apps/auth/login', {
 		method: 'POST',
 		body: JSON.stringify({ email, password })
 	});
@@ -106,7 +107,7 @@ export async function login(email: string, password: string): Promise<AuthUser> 
 }
 
 export async function logout(): Promise<void> {
-	const response = await apiFetch('/auth/logout', { method: 'POST' });
+	const response = await apiFetch('/apps/auth/logout', { method: 'POST' });
 
 	if (!response.ok && response.status !== 401) {
 		throw new Error('Disconnessione non riuscita. Riprova.');
@@ -114,22 +115,19 @@ export async function logout(): Promise<void> {
 }
 
 export async function fetchMe(): Promise<AuthUser | null> {
-	const response = await apiFetch('/auth/me');
+	const response = await apiFetch('/apps/auth/me');
 
 	if (response.status === 401) return null;
 	if (!response.ok) throw new Error('Impossibile verificare la sessione.');
 
 	const body = await response.json();
-	return body.data;
+	return { ...body.data, can_access_capodanno: body.can_access_capodanno };
 }
 
-function currentProtectedLocation(): string {
-	if (!browser) return '/protected';
-	return `${window.location.pathname}${window.location.search}${window.location.hash}`;
-}
-
-export function loginUrl(redirectTo = currentProtectedLocation()): string {
-	return `/login?redirect=${encodeURIComponent(redirectTo)}`;
+export function loginUrl(): string {
+	if (!browser) return '/login/';
+	const { pathname, search, hash } = window.location;
+	return `/login/?redirect=${encodeURIComponent(pathname + search)}${hash}`;
 }
 
 /**
