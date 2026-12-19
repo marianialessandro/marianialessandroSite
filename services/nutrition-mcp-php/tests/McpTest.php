@@ -72,7 +72,9 @@ class McpTest extends TestCase
         $this->getJson('/.well-known/oauth-authorization-server')->assertOk()->assertJsonPath('code_challenge_methods_supported.0', 'S256');
         $this->getJson('/mcp')->assertUnauthorized();
         $this->deleteJson('/mcp')->assertUnauthorized();
-        $this->rpc('tools/list')->assertUnauthorized()->assertHeader('WWW-Authenticate');
+        $challenge = 'Bearer resource_metadata="'.config('app.url').'/.well-known/oauth-protected-resource/mcp"';
+        $this->rpc('tools/list')->assertUnauthorized()->assertHeader('WWW-Authenticate', $challenge);
+        $this->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'initialize', 'params' => ['protocolVersion' => '2025-11-25', 'capabilities' => (object) [], 'clientInfo' => ['name' => 'deployment-smoke', 'version' => '1']]], ['Accept' => 'application/json, text/event-stream'])->assertUnauthorized()->assertHeader('WWW-Authenticate', $challenge);
     }
 
     public function test_initialize_list_call_and_hidden_tools(): void
@@ -83,6 +85,22 @@ class McpTest extends TestCase
         $this->rpc('tools/call', ['name' => 'nutrition_status', 'arguments' => (object) []])->assertOk()->assertJsonPath('result.structuredContent.status', 'ok');
         $this->rpc('tools/call', ['name' => 'nutrition_17_12', 'arguments' => ['confirm' => true]])->assertJsonPath('error.code', -32602);
         Http::assertNothingSent();
+    }
+
+    public function test_catalog_outage_preserves_protocol_and_diagnostics(): void
+    {
+        config(['mcp_nutrition.diagnostic_only' => false]);
+        Http::fake(['*/queries' => Http::sequence()->pushStatus(503)->pushStatus(503)->push(['data' => []])]);
+        $this->withToken($this->token());
+        $this->rpc('initialize', ['protocolVersion' => '2025-11-25', 'capabilities' => (object) [], 'clientInfo' => ['name' => 'test', 'version' => '1']])->assertOk()->assertJsonPath('result.serverInfo.name', 'Nutrition');
+        $this->rpc('ping')->assertOk()->assertJsonPath('id', 1)->assertJsonStructure(['result']);
+        $this->rpc('tools/call', ['name' => 'nutrition_status'])->assertOk()->assertJsonPath('result.structuredContent.status', 'ok');
+        Http::assertNothingSent();
+
+        $this->rpc('tools/list')->assertStatus(500)->assertJsonPath('id', 1)->assertJsonPath('error.code', -32603);
+        $this->rpc('tools/call', ['name' => 'nutrition_6_1'])->assertOk()->assertJsonPath('id', 1)->assertJsonPath('result.isError', true);
+        $this->rpc('tools/list')->assertOk()->assertJsonPath('result.tools.0.name', 'nutrition_status');
+        Http::assertSentCount(3);
     }
 
     public function test_wrong_claims_revocation_and_role_are_rejected(): void

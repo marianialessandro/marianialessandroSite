@@ -5,6 +5,11 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      require_ready:
+        description: Fail if production OAuth is not ready
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -73,6 +78,7 @@ jobs:
       - name: 🩺 Verify deployment
         env:
           MCP_ORIGIN: https://mcp.marianialessandro.com
+          MCP_REQUIRE_READY: ${{ inputs.require_ready && 'true' || 'false' }}
         run: |
           curl --fail --silent --show-error --retry 5 --retry-delay 10 --max-time 15 "$MCP_ORIGIN/health" > "$RUNNER_TEMP/mcp-health.json"
           # PHP variables must remain literal to the shell.
@@ -81,11 +87,44 @@ jobs:
           curl --fail --silent --show-error --max-time 15 "$MCP_ORIGIN/.well-known/oauth-protected-resource/mcp" > "$RUNNER_TEMP/mcp-discovery.json"
           # shellcheck disable=SC2016
           php -r '$data=json_decode(file_get_contents($argv[1]), true); exit(($data["resource"] ?? null) === getenv("MCP_ORIGIN")."/mcp" ? 0 : 1);' "$RUNNER_TEMP/mcp-discovery.json"
-          status_code="$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 15 -H 'Content-Type: application/json' --data '{}' "$MCP_ORIGIN/mcp")"
-          if [ "$status_code" != "401" ] && [ "$status_code" != "503" ]; then
-            echo "::error::MCP must reject unauthenticated requests ($status_code)."
+          curl --fail --silent --show-error --max-time 15 "$MCP_ORIGIN/.well-known/oauth-authorization-server" > "$RUNNER_TEMP/mcp-oauth.json"
+          # shellcheck disable=SC2016
+          php -r '$origin=getenv("MCP_ORIGIN"); $data=json_decode(file_get_contents($argv[1]), true); exit(($data["issuer"] ?? null) === $origin && ($data["jwks_uri"] ?? null) === $origin."/.well-known/jwks.json" && in_array("S256", $data["code_challenge_methods_supported"] ?? [], true) ? 0 : 1);' "$RUNNER_TEMP/mcp-oauth.json"
+          mcp_status="$(curl --silent --show-error --output "$RUNNER_TEMP/mcp-response.json" --dump-header "$RUNNER_TEMP/mcp-headers.txt" --write-out '%{http_code}' --max-time 15 -H 'Accept: application/json, text/event-stream' -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"deploy-smoke","version":"1"}}}' "$MCP_ORIGIN/mcp")"
+          jwks_status="$(curl --silent --show-error --output "$RUNNER_TEMP/mcp-jwks.json" --write-out '%{http_code}' --max-time 15 "$MCP_ORIGIN/.well-known/jwks.json")"
+          if [ "$jwks_status" = "200" ]; then
+            # shellcheck disable=SC2016
+            php -r '$data=json_decode(file_get_contents($argv[1]), true, 512, JSON_THROW_ON_ERROR); foreach ($data["keys"] ?? [] as $key) { if (($key["kty"] ?? null) === "RSA" && ($key["alg"] ?? null) === "RS256" && !empty($key["kid"]) && !empty($key["n"]) && !empty($key["e"])) { exit(0); } } exit(1);' "$RUNNER_TEMP/mcp-jwks.json"
+          elif [ "$jwks_status" != "503" ]; then
+            echo "::error::JWKS returned HTTP $jwks_status."
             exit 1
           fi
+          case "$mcp_status" in
+            401)
+              if ! grep -i '^WWW-Authenticate: Bearer ' "$RUNNER_TEMP/mcp-headers.txt" | grep -Fq "resource_metadata=\"$MCP_ORIGIN/.well-known/oauth-protected-resource/mcp\""; then
+                echo "::error::MCP returned 401 without the expected OAuth challenge."
+                exit 1
+              fi
+              login_status="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --max-time 15 "$MCP_ORIGIN/login")"
+              if [ "$jwks_status" != "200" ] || [ "$login_status" != "200" ]; then
+                echo "::error::MCP is enabled but OAuth cannot start (JWKS $jwks_status, login $login_status)."
+                exit 1
+              fi
+              ;;
+            503)
+              # shellcheck disable=SC2016
+              php -r '$data=json_decode(file_get_contents($argv[1]), true); exit(($data["error"] ?? null) === "service_unavailable" ? 0 : 1);' "$RUNNER_TEMP/mcp-response.json"
+              if [ "$MCP_REQUIRE_READY" = "true" ]; then
+                echo "::error::Production MCP is disabled or not provisioned."
+                exit 1
+              fi
+              echo "::warning::MCP files were deployed, but the service is disabled or not provisioned (JWKS $jwks_status)."
+              ;;
+            *)
+              echo "::error::Unexpected HTTP $mcp_status from anonymous MCP initialize."
+              exit 1
+              ;;
+          esac
           # Protected-path probes can trigger the hosting firewall, so run them after all functional checks.
           for private_path in .env storage/oauth-private.key config/app.php vendor/composer/installed.json; do
             status_code="$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 15 "$MCP_ORIGIN/$private_path")"
