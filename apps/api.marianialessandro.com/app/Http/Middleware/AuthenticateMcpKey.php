@@ -20,7 +20,7 @@ class AuthenticateMcpKey implements AuthenticatesRequests
         $adminId = filter_var(config('nutrition_mcp.admin_id'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         $admin = $adminId ? User::find($adminId) : null;
         $scopes = config('nutrition_mcp.scopes');
-        $validScopes = [...NutritionAccessPolicy::SCOPES, 'site:read', 'site:write'];
+        $validScopes = [...NutritionAccessPolicy::SCOPES, 'site:read', 'site:write', 'sql:dml'];
         abort_unless($admin?->is_admin && $scopes && !array_diff($scopes, $validScopes), 403);
 
         if ($scope === 'nutrition') {
