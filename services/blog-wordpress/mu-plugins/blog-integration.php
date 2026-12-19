@@ -16,8 +16,15 @@ add_action('rest_api_init', function () {
         'permission_callback' => '__return_true',
         'callback' => function () {
             global $wp_db_version;
-            $ready = PHP_VERSION_ID >= 80300 && class_exists('DOMDocument') && extension_loaded('mbstring') && (int) get_option('db_version') === $wp_db_version && (bool) get_role('administrator');
-            return new WP_REST_Response(['status' => $ready ? 'ok' : 'not_ready'], $ready ? 200 : 503);
+            $checks = [
+                'php' => PHP_VERSION_ID >= 80300,
+                'dom' => class_exists('DOMDocument'),
+                'mbstring' => extension_loaded('mbstring'),
+                'database_schema' => (int) get_option('db_version') === $wp_db_version,
+                'administrator_role' => (bool) get_role('administrator'),
+            ];
+            $ready = !in_array(false, $checks, true);
+            return new WP_REST_Response(['status' => $ready ? 'ok' : 'not_ready', 'checks' => $checks], $ready ? 200 : 503, ['Cache-Control' => 'no-store']);
         },
     ];
     register_rest_route('portfolio/v1', '/health', $definition);
