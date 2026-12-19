@@ -12,7 +12,7 @@ use SplTempFileObject;
 
 class CapodannoGuestList
 {
-    public function normalize(mixed $name, mixed $phone): array
+    public function normalize(mixed $name, mixed $phone, ?string $surname = null): array
     {
         $inputs = Validator::make(['name' => $name, 'phone' => $phone], [
             'name' => ['bail', 'required', 'string', 'max:160'],
@@ -40,6 +40,7 @@ class CapodannoGuestList
         return [
             'name' => $name,
             'phone' => $phone,
+            'surname' => $surname !== null ? Str::squish($surname) : null,
             'identity_key' => hash('sha256', Str::lower($name)."\n".$phoneKey),
         ];
     }
@@ -74,14 +75,15 @@ class CapodannoGuestList
             }
 
             abort_if($rows->count() >= 1000, 422, 'Il CSV può contenere al massimo 1000 invitati.');
-            $name = trim((string) ($fields[$nameIndex] ?? '').' '.($surnameIndex === false ? '' : ($fields[$surnameIndex] ?? '')));
+            $surname = $surnameIndex === false ? '' : Str::squish((string) ($fields[$surnameIndex] ?? ''));
+            $name = trim((string) ($fields[$nameIndex] ?? '').' '.$surname);
             $phone = (string) ($fields[$phoneIndex] ?? '');
 
             try {
                 if (count($fields) !== count($headers)) {
                     throw ValidationException::withMessages(['csv' => 'Il numero di colonne non corrisponde all’intestazione.']);
                 }
-                $rows->push($this->normalize($name, $phone) + ['row' => $number]);
+                $rows->push($this->normalize($name, $phone, $surname !== '' ? $surname : null) + ['row' => $number]);
             } catch (ValidationException $exception) {
                 $rows->push(['row' => $number, 'name' => $name, 'phone' => $phone, 'status' => 'invalid', 'message' => $exception->getMessage()]);
             }

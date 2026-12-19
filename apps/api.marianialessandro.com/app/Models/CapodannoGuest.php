@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Hidden(['identity_key', 'added_by', 'added_at', 'issued_by', 'checked_in_by'])]
+#[Hidden(['identity_key', 'added_by', 'added_at', 'issued_by', 'checked_in_by', 'revoked_by'])]
 class CapodannoGuest extends Model
 {
     public $timestamps = false;
@@ -16,6 +16,7 @@ class CapodannoGuest extends Model
         return [
             'issued_at' => 'datetime',
             'checked_in_at' => 'datetime',
+            'revoked_at' => 'datetime',
         ];
     }
 

@@ -3,13 +3,19 @@ import { authedFetch } from '$lib/auth';
 export type Guest = {
 	id: number;
 	name: string;
+	surname: string | null;
 	phone: string;
 	ticket_code: string | null;
 	issued_at: string | null;
+	revoked_at: string | null;
 	checked_in_at: string | null;
 	issuer: { name: string } | null;
 	validator: { name: string } | null;
 };
+
+export function hasValidTicket(guest: Guest): guest is Guest & { ticket_code: string } {
+	return Boolean(guest.ticket_code) && !guest.revoked_at;
+}
 
 export type ImportRow = {
 	row: number;
@@ -24,6 +30,7 @@ export type Ticket = {
 	checked_in_at: string | null;
 	validator: string | null;
 	checked_in_now: boolean;
+	revoked_at: string | null;
 };
 
 export const ticketPath = '/protected/capodanno/verifica/';

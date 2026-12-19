@@ -28,8 +28,10 @@
 				: await capodannoRequest<Ticket>(`/ticket?code=${encodeURIComponent(code)}`);
 			if (pending === requestId) ticket = result;
 		} catch (cause) {
-			if (pending === requestId)
+			if (pending === requestId) {
+				ticket = null;
 				error = cause instanceof Error ? cause.message : 'Connessione non disponibile. Riprova.';
+			}
 		} finally {
 			if (pending === requestId) busy = false;
 		}
@@ -48,7 +50,10 @@
 	<p class="eyebrow">Ingresso · Capodanno</p>
 	{#if ticket}
 		<h1>{ticket.name}</h1>
-		{#if ticket.checked_in_at}
+		{#if ticket.revoked_at}
+			<p class="rejection">Biglietto revocato</p>
+			<p>{localTime(ticket.revoked_at)}</p>
+		{:else if ticket.checked_in_at}
 			<p class="confirmation">
 				{ticket.checked_in_now ? 'Ingresso confermato' : 'Già convalidato'}
 			</p>
@@ -102,6 +107,13 @@
 		padding: 0.7rem;
 		background: #eaf5ee;
 		color: #176450;
+		font-weight: 750;
+	}
+	.rejection {
+		border-radius: 0.65rem;
+		padding: 0.7rem;
+		background: #fff3f1;
+		color: #8d2923;
 		font-weight: 750;
 	}
 	.error {

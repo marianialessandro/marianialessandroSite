@@ -1,8 +1,17 @@
 <script lang="ts">
+	import { browser } from '$app/environment';
+	import { page } from '$app/state';
 	import { Footer } from '@marianialessandro/shared';
 	import '@marianialessandro/shared/styles.css';
 
 	let { children } = $props();
+
+	const capodanno = $derived(
+		page.route.id?.startsWith('/protected/capodanno') ||
+			(browser &&
+				page.route.id === '/login' &&
+				page.url.searchParams.get('redirect')?.startsWith('/protected/capodanno/'))
+	);
 </script>
 
 <div class="app-shell">
@@ -11,7 +20,9 @@
 			<span class="brand-mark" aria-hidden="true">A</span>
 			<span>apps.marianialessandro.com</span>
 		</a>
-		<a class="home-link" href="https://marianialessandro.com">Sito principale</a>
+		{#if !capodanno}
+			<a class="home-link" href="https://marianialessandro.com">Sito principale</a>
+		{/if}
 	</header>
 
 	<main>
