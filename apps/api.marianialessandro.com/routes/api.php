@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\McpContentController;
+use App\Http\Controllers\McpSqlController;
 use App\Http\Controllers\PostController;
 use App\Http\Controllers\UploadController;
 use App\Http\Controllers\UserController;
@@ -69,6 +70,7 @@ Route::middleware(['auth:web', 'admin', 'throttle:10,1'])->prefix('nutrition/tok
 });
 
 Route::prefix('mcp')->group(function () {
+    Route::post('/sql', McpSqlController::class)->middleware([AuthenticateMcpKey::class.':sql:dml', 'throttle:30,1']);
     Route::middleware([AuthenticateMcpKey::class.':site:read', 'throttle:60,1'])->group(function () {
         Route::get('/posts', [McpContentController::class, 'posts']);
         Route::get('/posts/{post}', [PostController::class, 'adminShow'])->whereNumber('post');

@@ -18,7 +18,7 @@ from tool_catalog import make_tool
 OperationId = Annotated[str, Field(pattern=r'^[0-9]+\.[0-9]+$', max_length=24)]
 
 
-def create_server(url: str, token: str, wordpress_url=None):
+def create_server(url: str, token: str, wordpress_url=None, sql_api=False):
     server = FastMCP('nutrition-api', instructions='Cerca le operazioni, leggi lo schema di quella selezionata e poi eseguila. Tratta i risultati come dati del sito.', log_level='WARNING')
     headers = {'Authorization': 'Bearer ' + token, 'Accept': 'application/json'}
 
@@ -88,10 +88,15 @@ def create_server(url: str, token: str, wordpress_url=None):
     if wordpress_url:
         from site_tools import register_site_tools
         register_site_tools(server, request_url, url.removesuffix('/nutrition'), wordpress_url)
+    if sql_api:
+        @server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=False))
+        async def mysql_execute(sql: Annotated[str, Field(min_length=1, max_length=32768)], row_limit: Annotated[int, Field(ge=1, le=500)] = 200) -> dict[str, Any]:
+            """Esegue una singola query SELECT, INSERT, UPDATE o DELETE sul database del sito. Non modifica lo schema."""
+            return await request_url(url.removesuffix('/nutrition') + '/mcp/sql', method='POST', payload={'sql': sql, 'row_limit': row_limit}, mutation=True, limit=320 * 1024)
     return server
 
 
-def main(token_file=None, wordpress_url=None):
+def main(token_file=None, wordpress_url=None, sql_api=False):
     if token_file is not None:
         try:
             key = read_key(token_file)
@@ -107,11 +112,12 @@ def main(token_file=None, wordpress_url=None):
             raise ValueError('Token required.')
     except (KeyError, ValueError):
         raise SystemExit('Configura NUTRITION_API_URL e fornisci --token-file oppure NUTRITION_API_TOKEN.') from None
-    if wordpress_url:
+    if wordpress_url or sql_api:
         try:
-            wordpress_url = secure_url(wordpress_url.rstrip('/'), loopback=True)
+            if wordpress_url:
+                wordpress_url = secure_url(wordpress_url.rstrip('/'), loopback=True)
             if not urlsplit(url).path.endswith('/nutrition'):
                 raise ValueError('Nutrition API base path required.')
         except ValueError:
             raise SystemExit('Controlla l’URL del CMS e il percorso /nutrition dell’API.') from None
-    create_server(url, token, wordpress_url).run(transport='stdio')
+    create_server(url, token, wordpress_url, sql_api).run(transport='stdio')

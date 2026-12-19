@@ -108,6 +108,19 @@ class NutritionApiTest extends TestCase
         $this->assertDatabaseHas('posts', ['slug' => 'mcp-draft', 'draft' => true]);
     }
 
+    public function test_mcp_sql_requires_explicit_scope_and_rejects_schema_changes(): void
+    {
+        $admin = User::factory()->create();
+        $key = 'nutrition_mcp_'.str_repeat('d', 43);
+        config(['nutrition_mcp.key_sha256' => hash('sha256', $key), 'nutrition_mcp.admin_id' => $admin->id]);
+        $this->postJson('/api/mcp/sql', ['sql' => 'SELECT 1'])->assertUnauthorized();
+        $this->withToken($key)->postJson('/api/mcp/sql', ['sql' => 'SELECT 1'])->assertForbidden();
+
+        config(['nutrition_mcp.scopes' => ['sql:dml'], 'mcp_sql.username' => null]);
+        $this->withToken($key)->postJson('/api/mcp/sql', ['sql' => 'ALTER TABLE test ADD COLUMN x INT'])->assertUnprocessable();
+        $this->withToken($key)->postJson('/api/mcp/sql', ['sql' => 'SELECT 1'])->assertServiceUnavailable();
+    }
+
     public function test_validation_and_destructive_confirmation_run_before_database_access(): void
     {
         $this->actingAs(User::factory()->create());
