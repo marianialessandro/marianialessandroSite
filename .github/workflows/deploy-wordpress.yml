@@ -63,6 +63,10 @@ jobs:
                 $checks = $data["checks"] ?? [];
                 $failed = array_filter(["php", "dom", "mbstring", "database_schema", "administrator_role"], fn ($name) => ($checks[$name] ?? null) === false);
                 $reason = $failed ? implode(", ", $failed) : "invalid or unavailable response";
+                $schema = $data["schema_state"] ?? null;
+                if (in_array("database_schema", $failed, true) && in_array($schema, ["upgrade_required", "ahead_of_code"], true)) {
+                    $reason .= " (".$schema.")";
+                }
                 fwrite(STDERR, "CMS readiness check failed: ".$reason.PHP_EOL);
                 exit(1);
             }' "$readiness_file"
