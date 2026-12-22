@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class CapodannoTest extends TestCase
@@ -31,23 +32,59 @@ class CapodannoTest extends TestCase
         $this->getJson('/api/capodanno/guests')->assertForbidden();
     }
 
-    public function test_csv_preview_import_and_reimport_preserve_guests_with_shared_phones(): void
+    public function test_csv_preview_import_and_reimport_preserve_guests_with_shared_email_addresses(): void
     {
         $operator = $this->operator();
         $this->actingAs($operator, 'web')->withHeader('Accept', 'application/json');
-        $contents = "\xEF\xBB\xBFnome;cognome;telefono\nMario;Rossi;333 444 5566\nGiulia;Rossi;+393334445566\n mario ;rossi;0039 333 444 5566\n Anna ;Bianchi;abc\n";
+        $contents = "\xEF\xBB\xBFnome;cognome;email\nMario;Rossi; famiglia@example.com \nGiulia;Rossi;famiglia@example.com\n mario ;rossi;FAMIGLIA@EXAMPLE.COM\n Anna ;Bianchi;abc\n";
         $csv = fn () => UploadedFile::fake()->createWithContent('invitati.csv', $contents);
 
         $this->post('/api/capodanno/guests/import', ['csv' => $csv()])->assertOk()
             ->assertJsonPath('rows.0.status', 'ready')
             ->assertJsonPath('rows.1.status', 'ready')
             ->assertJsonPath('rows.2.status', 'duplicate')
-            ->assertJsonPath('rows.3.status', 'invalid');
+            ->assertJsonPath('rows.3.status', 'invalid')
+            ->assertJsonPath('rows.0.email', 'famiglia@example.com');
         $this->assertDatabaseCount('capodanno_guests', 0);
         $this->post('/api/capodanno/guests/import', ['csv' => $csv(), 'confirm' => '1'])->assertExactJson(['added' => 2, 'duplicates' => 1, 'invalid' => 1]);
         $this->post('/api/capodanno/guests/import', ['csv' => $csv(), 'confirm' => '1'])->assertExactJson(['added' => 0, 'duplicates' => 3, 'invalid' => 1]);
-        $this->assertDatabaseHas('capodanno_guests', ['name' => 'Mario Rossi', 'surname' => 'Rossi', 'phone' => '3334445566', 'added_by' => $operator->id, 'ticket_code' => null]);
-        $this->assertDatabaseHas('capodanno_guests', ['name' => 'Giulia Rossi', 'phone' => '+393334445566']);
+        $this->assertDatabaseHas('capodanno_guests', ['name' => 'Mario Rossi', 'surname' => 'Rossi', 'email' => 'famiglia@example.com', 'added_by' => $operator->id, 'ticket_code' => null]);
+        $this->assertDatabaseHas('capodanno_guests', ['name' => 'Giulia Rossi', 'email' => 'famiglia@example.com']);
+    }
+
+    public function test_existing_guest_can_receive_an_email_without_reissuing_the_ticket(): void
+    {
+        $operator = $this->operator();
+        $id = DB::table('capodanno_guests')->insertGetId([
+            'name' => 'Mario Rossi',
+            'phone' => '3334445566',
+            'identity_key' => hash('sha256', "mario rossi\n+393334445566"),
+            'added_by' => $operator->id,
+            'added_at' => now(),
+        ]);
+
+        $this->actingAs($operator, 'web')->getJson('/api/capodanno/guests')->assertOk()
+            ->assertJsonPath('guests.0.email', null)
+            ->assertJsonMissingPath('guests.0.phone');
+        $this->postJson('/api/capodanno/tickets', ['ids' => [$id]])->assertOk();
+        $code = $this->getJson('/api/capodanno/guests')->json('guests.0.ticket_code');
+        $this->postJson('/api/capodanno/ticket', ['code' => $code])->assertJsonPath('checked_in_now', true);
+
+        $this->patchJson('/api/capodanno/guests/'.$id, ['email' => ' Mario@Example.com '])->assertNoContent();
+        $this->patchJson('/api/capodanno/guests/'.$id, ['email' => 'non-valida'])->assertUnprocessable()->assertJsonValidationErrors('email');
+        $this->postJson('/api/capodanno/guests', ['name' => 'mario rossi', 'email' => 'mario@example.com'])->assertExactJson(['added' => 0]);
+
+        $this->postJson('/api/capodanno/guests', ['name' => 'Mario Rossi', 'email' => 'altro@example.com'])->assertCreated();
+        $this->patchJson('/api/capodanno/guests/'.$id, ['email' => 'ALTRO@example.com'])->assertConflict();
+        $this->assertDatabaseHas('capodanno_guests', ['id' => $id, 'email' => 'Mario@Example.com', 'phone' => '3334445566', 'ticket_code' => $code, 'checked_in_by' => $operator->id]);
+        $this->getJson('/api/capodanno/ticket?code='.$code)->assertOk()->assertJsonPath('validator', $operator->name)->assertJsonMissingPath('email');
+    }
+
+    public function test_new_guests_require_an_email_address(): void
+    {
+        $this->actingAs($this->operator(), 'web')->postJson('/api/capodanno/guests', ['name' => 'Mario Rossi', 'phone' => '3334445566'])
+            ->assertUnprocessable()->assertJsonValidationErrors('email');
+        $this->assertDatabaseCount('capodanno_guests', 0);
     }
 
     public function test_ticket_issuance_and_check_in_are_idempotent_and_keep_the_original_operator(): void
@@ -58,7 +95,7 @@ class CapodannoTest extends TestCase
         $fourth = $this->operator();
         $fifth = $this->operator();
 
-        $this->actingAs($issuer, 'web')->postJson('/api/capodanno/guests', ['name' => 'Mario Rossi', 'phone' => '3334445566'])->assertCreated();
+        $this->actingAs($issuer, 'web')->postJson('/api/capodanno/guests', ['name' => 'Mario Rossi', 'email' => 'famiglia@example.com'])->assertCreated();
         $id = $this->getJson('/api/capodanno/guests')->json('guests.0.id');
         $this->postJson('/api/capodanno/tickets', ['ids' => [$id]])->assertExactJson(['issued' => 1]);
         $ticket = $this->getJson('/api/capodanno/guests')->json('guests.0');
@@ -81,7 +118,7 @@ class CapodannoTest extends TestCase
     {
         $issuer = $this->operator();
         $operator = $this->operator();
-        $this->actingAs($issuer, 'web')->postJson('/api/capodanno/guests', ['name' => 'Mario Rossi', 'phone' => '3334445566'])->assertCreated();
+        $this->actingAs($issuer, 'web')->postJson('/api/capodanno/guests', ['name' => 'Mario Rossi', 'email' => 'famiglia@example.com'])->assertCreated();
         $id = $this->getJson('/api/capodanno/guests')->json('guests.0.id');
         $this->postJson('/api/capodanno/tickets', ['ids' => [$id]])->assertOk();
         $ticket = ['code' => $this->getJson('/api/capodanno/guests')->json('guests.0.ticket_code')];
@@ -121,7 +158,7 @@ class CapodannoTest extends TestCase
     {
         $issuer = $this->operator();
         $operator = $this->operator();
-        $fields = ['name' => 'Mario Rossi', 'phone' => '3334445566'];
+        $fields = ['name' => 'Mario Rossi', 'email' => 'famiglia@example.com'];
         $this->actingAs($issuer, 'web')->postJson('/api/capodanno/guests', $fields)->assertCreated();
         $id = $this->getJson('/api/capodanno/guests')->json('guests.0.id');
         $this->postJson('/api/capodanno/tickets', ['ids' => [$id]])->assertOk();
@@ -137,8 +174,8 @@ class CapodannoTest extends TestCase
         $this->assertSoftDeleted('capodanno_guests', ['id' => $id]);
         $this->assertDatabaseHas('capodanno_guests', ['id' => $id, 'ticket_code' => $code, 'checked_in_by' => $issuer->id, 'deleted_by' => $operator->id, 'identity_key' => null]);
 
-        $csv = UploadedFile::fake()->createWithContent('invitati.csv', "nome,telefono
-Mario Rossi,3334445566
+        $csv = UploadedFile::fake()->createWithContent('invitati.csv', "nome,email
+Mario Rossi,famiglia@example.com
 ");
         $this->withHeader('Accept', 'application/json')->post('/api/capodanno/guests/import', ['csv' => $csv, 'confirm' => '1'])
             ->assertExactJson(['added' => 1, 'duplicates' => 0, 'invalid' => 0]);

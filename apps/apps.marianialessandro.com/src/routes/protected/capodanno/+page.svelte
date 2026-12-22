@@ -14,7 +14,9 @@
 	let status = $state('all');
 	let selected: number[] = $state([]);
 	let name = $state('');
-	let phone = $state('');
+	let email = $state('');
+	let editingGuestId = $state<number | null>(null);
+	let editedEmail = $state('');
 	let file: File | undefined = $state();
 	let fileInput: HTMLInputElement | undefined = $state();
 	let preview: ImportRow[] | null = $state(null);
@@ -30,11 +32,10 @@
 	const visible = $derived(
 		guests.filter((guest) => {
 			const term = query.trim().toLocaleLowerCase('it-IT');
-			const numbers = term.replace(/[\s()+.-]/g, '');
 			const matches =
 				!term ||
 				guest.name.toLocaleLowerCase('it-IT').includes(term) ||
-				(/^\d+$/.test(numbers) && guest.phone.includes(numbers));
+				(guest.email?.toLocaleLowerCase('it-IT').includes(term) ?? false);
 			const state = guest.revoked_at
 				? 'revoked'
 				: hasValidTicket(guest) && guest.checked_in_at
@@ -88,11 +89,20 @@
 
 	async function addGuest() {
 		await run(async () => {
-			const result = await capodannoRequest<{ added: number }>('/guests', 'POST', { name, phone });
+			const result = await capodannoRequest<{ added: number }>('/guests', 'POST', { name, email });
 			name = '';
-			phone = '';
+			email = '';
 			await refresh();
 			notice = result.added ? 'Invitato aggiunto.' : 'Questo invitato è già in lista.';
+		});
+	}
+
+	async function saveGuestEmail(guest: Guest) {
+		await run(async () => {
+			await capodannoRequest(`/guests/${guest.id}`, 'PATCH', { email: editedEmail });
+			await refresh();
+			editingGuestId = null;
+			notice = `Email salvata per ${guest.name}.`;
 		});
 	}
 
@@ -236,13 +246,16 @@
 				}}
 			>
 				<label>Nome e cognome <input bind:value={name} maxlength="160" required /></label>
-				<label>Telefono <input bind:value={phone} type="tel" maxlength="80" required /></label>
+				<label>Email <input bind:value={email} type="email" maxlength="254" required /></label>
 				<button class="primary" type="submit" disabled={busy}>Aggiungi</button>
 			</form>
 		</section>
 		<section class="panel">
 			<h2>Importa invitati</h2>
-			<p>Carica un CSV con le colonne <code>nome</code> e <code>telefono</code>.</p>
+			<p>
+				Carica un CSV con le colonne <code>nome</code> e <code>email</code>. Puoi includere anche
+				<code>cognome</code>.
+			</p>
 			<form
 				class="import-form"
 				onsubmit={(event) => {
@@ -287,7 +300,7 @@
 			<div class="preview-list">
 				{#each preview as row (row.row)}
 					<div>
-						<span>Riga {row.row} · {row.name} {row.phone}</span><strong
+						<span>Riga {row.row} · {row.name} {row.email}</span><strong
 							>{row.status === 'ready'
 								? 'Da aggiungere'
 								: row.status === 'duplicate'
@@ -317,7 +330,7 @@
 		</div>
 		{#if pdfProgress}<p role="status">{pdfProgress}</p>{/if}
 		<div class="filters">
-			<label>Cerca <input type="search" bind:value={query} placeholder="Nome o telefono" /></label>
+			<label>Cerca <input type="search" bind:value={query} placeholder="Nome o email" /></label>
 			<label
 				>Stato
 				<select bind:value={status}>
@@ -364,7 +377,9 @@
 								disabled={busy}
 							/>
 						{/if}
-						<div><strong>{guest.name}</strong><span>{guest.phone}</span></div>
+						<div>
+							<strong>{guest.name}</strong><span>{guest.email ?? 'Email da aggiungere'}</span>
+						</div>
 					</div>
 					<div class="guest-state">
 						{#if hasValidTicket(guest) && guest.checked_in_at}
@@ -415,6 +430,15 @@
 							>
 						{/if}
 						<button
+							type="button"
+							disabled={busy}
+							aria-label={`${guest.email ? 'Modifica' : 'Aggiungi'} email per ${guest.name}`}
+							onclick={() => {
+								editingGuestId = guest.id;
+								editedEmail = guest.email ?? '';
+							}}>{guest.email ? 'Modifica email' : 'Aggiungi email'}</button
+						>
+						<button
 							class="destructive-action"
 							type="button"
 							aria-label={`Elimina invitato ${guest.name}`}
@@ -422,6 +446,24 @@
 							onclick={() => deleteGuest(guest)}>Elimina invitato</button
 						>
 					</div>
+					{#if editingGuestId === guest.id}
+						<form
+							class="fields edit-email"
+							onsubmit={(event) => {
+								event.preventDefault();
+								void saveGuestEmail(guest);
+							}}
+						>
+							<label>
+								Email per {guest.name}
+								<input bind:value={editedEmail} type="email" maxlength="254" required />
+							</label>
+							<button class="primary" type="submit" disabled={busy}>Salva email</button>
+							<button type="button" disabled={busy} onclick={() => (editingGuestId = null)}
+								>Annulla</button
+							>
+						</form>
+					{/if}
 				</li>
 			{:else}
 				<li class="empty">
@@ -595,6 +637,10 @@
 		align-items: center;
 		border-top: 1px solid var(--line);
 		padding: 0.76rem 0;
+	}
+	.edit-email {
+		grid-column: 1 / -1;
+		margin: 0;
 	}
 	.guest-info {
 		display: flex;

@@ -207,9 +207,9 @@ admin account interface or `php artisan users:create-admin`.
 
 ### Biglietti di Capodanno
 
-L'app è disponibile su `apps.marianialessandro.com/protected/capodanno/`. Il portale accetta un CSV con le colonne `nome` e `telefono` e, facoltativamente, `cognome`. I biglietti si scaricano come immagini PNG.
+L'app è disponibile su `apps.marianialessandro.com/protected/capodanno/`. Il portale accetta un CSV con le colonne `nome` e `email` e, facoltativamente, `cognome`. Per gli invitati già registrati puoi aggiungere l’indirizzo email dall’elenco, conservando il biglietto emesso. I biglietti si scaricano come immagini PNG.
 
-Su hosting FTP applica [la migrazione SQL di Capodanno](apps/api.marianialessandro.com/database/phpmyadmin/002-capodanno-guests.sql) al database Laravel esistente. Su un'installazione con accesso ad Artisan, usa la migrazione Laravel. Gli account dedicati sono utenti con `can_access_capodanno=1` e `is_admin=0`. L'origine HTTPS del portale è configurabile con `APPS_PORTAL_ORIGIN`.
+Su hosting FTP applica [la migrazione SQL di Capodanno](apps/api.marianialessandro.com/database/phpmyadmin/002-capodanno-guests.sql) al database Laravel esistente. Su un’installazione già aggiornata con lo storico dei biglietti e l’eliminazione degli invitati, applica [la migrazione per l’email degli invitati](apps/api.marianialessandro.com/database/phpmyadmin/005-capodanno-guest-email.sql) prima di distribuire il codice. Su un'installazione con accesso ad Artisan, usa la migrazione Laravel. Gli account dedicati sono utenti con `can_access_capodanno=1` e `is_admin=0`. L'origine HTTPS del portale è configurabile con `APPS_PORTAL_ORIGIN`.
 
 ## MCP nutrizionale remoto
 

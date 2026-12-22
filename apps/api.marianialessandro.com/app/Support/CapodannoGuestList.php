@@ -12,36 +12,27 @@ use SplTempFileObject;
 
 class CapodannoGuestList
 {
-    public function normalize(mixed $name, mixed $phone, ?string $surname = null): array
+    public function normalize(mixed $name, mixed $email, ?string $surname = null): array
     {
-        $inputs = Validator::make(['name' => $name, 'phone' => $phone], [
+        $inputs = Validator::make(['name' => $name, 'email' => is_string($email) ? trim($email) : $email], [
             'name' => ['bail', 'required', 'string', 'max:160'],
-            'phone' => ['bail', 'required', 'string', 'max:80', 'regex:/^\+?[0-9\s().-]+$/u'],
+            'email' => ['bail', 'required', 'string', 'max:254', 'email:filter'],
         ], [
             'name.required' => 'Inserisci il nome.',
             'name.max' => 'Il nome può contenere al massimo 160 caratteri.',
-            'phone.required' => 'Inserisci il numero di telefono.',
-            'phone.regex' => 'Il numero di telefono contiene caratteri non validi.',
-            'phone.max' => 'Il numero di telefono è troppo lungo.',
+            'email.required' => 'Inserisci l’indirizzo email.',
+            'email.email' => 'Inserisci un indirizzo email valido.',
+            'email.max' => 'L’indirizzo email è troppo lungo.',
         ])->validate();
 
         $name = Str::squish($inputs['name']);
-        $phone = preg_replace('/[\s().-]/u', '', trim($inputs['phone']));
-
-        if (! preg_match('/^\+?\d{6,15}$/D', $phone)) {
-            throw ValidationException::withMessages(['phone' => 'Il numero di telefono deve contenere da 6 a 15 cifre.']);
-        }
-
-        $phoneKey = Str::startsWith($phone, '00') ? '+'.substr($phone, 2) : $phone;
-        if (preg_match('/^3\d{9}$/D', $phoneKey)) {
-            $phoneKey = '+39'.$phoneKey;
-        }
+        $email = $inputs['email'];
 
         return [
             'name' => $name,
-            'phone' => $phone,
+            'email' => $email,
             'surname' => $surname !== null ? Str::squish($surname) : null,
-            'identity_key' => hash('sha256', Str::lower($name)."\n".$phoneKey),
+            'identity_key' => hash('sha256', Str::lower($name)."\n".Str::lower($email)),
         ];
     }
 
@@ -63,8 +54,8 @@ class CapodannoGuestList
         $headers = array_map(fn ($header) => $this->normalizeHeader((string) $header), $reader->fgetcsv($separator, '"', '') ?: []);
         $nameIndex = collect($headers)->search(fn (string $header) => in_array($header, ['nome', 'nome cognome', 'nome e cognome', 'nominativo', 'name'], true));
         $surnameIndex = array_search('cognome', $headers, true);
-        $phoneIndex = collect($headers)->search(fn (string $header) => in_array($header, ['telefono', 'numero di telefono', 'numero telefono', 'cellulare', 'phone'], true));
-        abort_if($nameIndex === false || $phoneIndex === false, 422, 'Il CSV deve contenere le colonne «nome» e «telefono». Puoi aggiungere la colonna «cognome».');
+        $emailIndex = collect($headers)->search(fn (string $header) => in_array($header, ['email', 'e-mail', 'indirizzo email', 'indirizzo e-mail', 'posta elettronica'], true));
+        abort_if($nameIndex === false || $emailIndex === false, 422, 'Il CSV deve contenere le colonne «nome» e «email». Puoi aggiungere la colonna «cognome».');
 
         $rows = new Collection;
         $number = 1;
@@ -77,15 +68,15 @@ class CapodannoGuestList
             abort_if($rows->count() >= 1000, 422, 'Il CSV può contenere al massimo 1000 invitati.');
             $surname = $surnameIndex === false ? '' : Str::squish((string) ($fields[$surnameIndex] ?? ''));
             $name = trim((string) ($fields[$nameIndex] ?? '').' '.$surname);
-            $phone = (string) ($fields[$phoneIndex] ?? '');
+            $email = (string) ($fields[$emailIndex] ?? '');
 
             try {
                 if (count($fields) !== count($headers)) {
                     throw ValidationException::withMessages(['csv' => 'Il numero di colonne non corrisponde all’intestazione.']);
                 }
-                $rows->push($this->normalize($name, $phone, $surname !== '' ? $surname : null) + ['row' => $number]);
+                $rows->push($this->normalize($name, $email, $surname !== '' ? $surname : null) + ['row' => $number]);
             } catch (ValidationException $exception) {
-                $rows->push(['row' => $number, 'name' => $name, 'phone' => $phone, 'status' => 'invalid', 'message' => $exception->getMessage()]);
+                $rows->push(['row' => $number, 'name' => $name, 'email' => $email, 'status' => 'invalid', 'message' => $exception->getMessage()]);
             }
         }
 
