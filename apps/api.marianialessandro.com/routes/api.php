@@ -19,6 +19,7 @@ Route::middleware(['auth:web'])->prefix('apps/auth')->group(function () {
 Route::middleware(['auth:web', 'can:access-capodanno', 'throttle:120,1', 'cache.headers:no_store;private'])->prefix('capodanno')->group(function () {
     Route::get('/guests', [CapodannoController::class, 'index']);
     Route::post('/guests', [CapodannoController::class, 'store']);
+    Route::patch('/guests/{guestId}', [CapodannoController::class, 'updateGuestEmail'])->whereNumber('guestId');
     Route::delete('/guests/{guestId}', [CapodannoController::class, 'deleteGuest'])->whereNumber('guestId');
     Route::post('/guests/import', [CapodannoController::class, 'import']);
     Route::post('/tickets', [CapodannoController::class, 'issue']);

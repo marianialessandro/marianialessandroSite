@@ -4,7 +4,7 @@ export type Guest = {
 	id: number;
 	name: string;
 	surname: string | null;
-	phone: string;
+	email: string | null;
 	ticket_code: string | null;
 	issued_at: string | null;
 	revoked_at: string | null;
@@ -20,7 +20,7 @@ export function hasValidTicket(guest: Guest): guest is Guest & { ticket_code: st
 export type ImportRow = {
 	row: number;
 	name: string;
-	phone: string;
+	email: string;
 	status: 'ready' | 'duplicate' | 'invalid';
 	message?: string;
 };

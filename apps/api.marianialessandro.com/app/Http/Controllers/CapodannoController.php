@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\CapodannoGuest;
 use App\Support\CapodannoGuestList;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -25,10 +26,25 @@ class CapodannoController extends Controller
 
     public function store(Request $request): JsonResponse
     {
-        $guest = $this->guestList->normalize($request->input('name'), $request->input('phone'));
+        $guest = $this->guestList->normalize($request->input('name'), $request->input('email'));
         $inserted = CapodannoGuest::query()->insertOrIgnore($guest + ['added_by' => $request->user()->id, 'added_at' => now()]);
 
         return response()->json(['added' => $inserted], $inserted ? 201 : 200);
+    }
+
+    public function updateGuestEmail(Request $request, string $guestId): Response
+    {
+        try {
+            DB::transaction(function () use ($request, $guestId) {
+                $guest = CapodannoGuest::query()->lockForUpdate()->findOrFail($guestId);
+                $fields = $this->guestList->normalize($guest->name, $request->input('email'));
+                $guest->forceFill(Arr::only($fields, ['email', 'identity_key']))->save();
+            }, 3);
+        } catch (UniqueConstraintViolationException) {
+            abort(409, 'Esiste già un invitato con questo nome e indirizzo email.');
+        }
+
+        return response()->noContent();
     }
 
     public function deleteGuest(Request $request, string $guestId): Response
@@ -56,7 +72,7 @@ class CapodannoController extends Controller
 
         $now = now();
         $by = $request->user()->id;
-        $records = $rows->where('status', 'ready')->map(fn (array $row) => Arr::only($row, ['name', 'phone', 'surname', 'identity_key']) + ['added_by' => $by, 'added_at' => $now]);
+        $records = $rows->where('status', 'ready')->map(fn (array $row) => Arr::only($row, ['name', 'email', 'surname', 'identity_key']) + ['added_by' => $by, 'added_at' => $now]);
         $inserted = DB::transaction(fn () => $records->chunk(100)->sum(fn ($chunk) => CapodannoGuest::query()->insertOrIgnore($chunk->values()->all())), 3);
 
         return response()->json([
