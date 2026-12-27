@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { downloadTicketPdfs, downloadTicketPng } from '$lib/capodanno-downloads';
+	import { downloadTicketPdfs, downloadTicketPdf } from '$lib/capodanno-downloads';
 	import {
 		capodannoRequest,
 		hasValidTicket,
@@ -412,7 +412,7 @@
 								<button
 									type="button"
 									disabled={busy}
-									onclick={() => run(() => downloadTicketPng(guest))}>Scarica biglietto</button
+									onclick={() => run(() => downloadTicketPdf(guest))}>Scarica PDF</button
 								>
 								<button type="button" disabled={busy} onclick={() => changeTicket(guest, 'revoke')}
 									>Revoca biglietto</button
